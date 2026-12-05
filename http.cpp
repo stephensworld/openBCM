@@ -39,10 +39,17 @@
 //20030101 hpk    in the CB-BCNNET login-concept: if user is
 //                HTTP-Authenticated, logintype will be set to 1 (full-login)
 //20050401 DH8YMB added frameless CSS Style
+//20261205 DL4STE added modern responsive surface (HTTP-Surface 4),
+//                mobile friendly, dark mode, no JavaScript, optional
+//                login cookie (init.bcm: httpcookie), config files
+//                http/modern.css, http/modernmenu.txt, http/modernhome.html
 
 #include "baycom.h"
+#include "http_modern.h"
 #define BGCOL "\"#FFFFFF\""
 #define HTTPSIGSTR "OBCMHTTPD"
+// internal number of the modern surface (user setting "a ht 4")
+#define HTTP_MODERN 3
 
 //define this if you want files under bcm/http/ to be accessible without pw
 //increases possibility of security-hole in something world-open
@@ -61,7 +68,7 @@ private:
   // data
   char signature[sizeof(HTTPSIGSTR)];
   enum { GET, HEAD, POST } method;
-  enum { NONE, BIN, TXT, GIF, JPG, WAV} _mimetype;
+  enum { NONE, BIN, TXT, GIF, JPG, WAV, CSS, PNG, ICO, SVG } _mimetype;
   char uri[200];
   char login[CALLEN+1];
   char cookie_login[CALLEN+1];
@@ -98,6 +105,15 @@ private:
   void put_frame (void);
   void put_sendform (char *to, char *lt, char *subj, char *read);
   void put_createlogin (char *createlogin, char *createpw);
+  // modern surface
+  void generate_modern_css (void);
+  int  is_guest (void);
+  void put_modern_head (char *title);
+  void put_modern_homepage (void);
+  void put_modern_footer (void);
+  void put_modern_error (char *phrase);
+  void put_modern_sendform (char *to, char *lt, char *subj, char *read);
+  void put_modern_createlogin (char *createlogin, char *createpw);
 //  void postmsg (char *in, char *out, int outlen);
 };
 
@@ -861,7 +877,8 @@ void httpd::put_header (char *title)
 //              m.boxname);
 //   html_putf("Cache-Control: max-age=0 Cache-Control: must-revalidate\n");
   }
-  else if (status == 200 && ! strcmp(uri, "/") && *pw && ! nocookie)
+  else if (status == 200 && ! strcmp(uri, "/") && *pw && ! nocookie
+           && m.httpcookie)
        {
          html_putf("Set-Cookie: %s=%s; path=/; expires=%s;\n",
                    m.boxname, userpass, ht_time(ad_time() + MAXAGE));
@@ -874,6 +891,10 @@ void httpd::put_header (char *title)
     if (stristr(uri, ".jpg")) mimetype = JPG;
     if (stristr(uri, ".gif")) mimetype = GIF;
     if (stristr(uri, ".wav")) mimetype = WAV;
+    if (stristr(uri, ".css")) mimetype = CSS;
+    if (stristr(uri, ".png")) mimetype = PNG;
+    if (stristr(uri, ".ico")) mimetype = ICO;
+    if (stristr(uri, ".svg")) mimetype = SVG;
   }
   switch (mimetype)
   {
@@ -881,6 +902,11 @@ void httpd::put_header (char *title)
     case GIF: mimestr = MIME_GIF; break;
     case BIN: mimestr = MIME_BIN; break;
     case WAV: mimestr = MIME_WAV; break;
+    // correct types are required by current browsers (standards mode)
+    case CSS: mimestr = "text/css"; break;
+    case PNG: mimestr = "image/png"; break;
+    case ICO: mimestr = "image/x-icon"; break;
+    case SVG: mimestr = "image/svg+xml"; break;
     default:  mimestr = MIME_TXT;
   }
   html_putf("Content-type: %s\n", mimestr);
@@ -904,6 +930,11 @@ void httpd::put_header (char *title)
   {
     if (status != 401 && status != 404 && status != 503)
       trace(replog, "httpd", "strange request from [%s]", b->peerip);
+    if (httpsurface == HTTP_MODERN || m.defhttpsurface == HTTP_MODERN)
+    {
+      put_modern_error(st_tab[st].phrase);
+      return;
+    }
     if (! strcmp(uri, "/logout"))
     {
       html_putf("<html><head><title>%s</title></head>\n", m.boxname);
@@ -947,6 +978,12 @@ void httpd::put_header (char *title)
     }
     html_putf("<b>" STD_BOXHEADER "</b> - Version " VNUMMER " - <i>httpd</i>\n");
     html_putf("</body></html>\n");
+  }
+  if (title && httpsurface == HTTP_MODERN)
+  {
+    put_modern_head(title);
+    b->http = ht;
+    return;
   }
   if (title)
   {
@@ -1015,6 +1052,11 @@ void httpd::put_sendform (char *to, char *lt, char *subj, char *read_)
   if (! to) to = "";
   if (! lt) lt = "";
   if (! subj) subj = "";
+  if (httpsurface == HTTP_MODERN)
+  {
+    put_modern_sendform(to, lt, subj, read_);
+    return;
+  }
   html_putf("<h2><i>%s</i></h2>\n", ms(m_http_sendmail));
   html_putf("<pre><form method=post action=\"/sendok\">\n");
   if (! strcmp(to, m.sysopcall))
@@ -1054,6 +1096,11 @@ void httpd::put_createlogin (char *createlogin, char *createpw) //dh8ymb
 {
   if (! createlogin) createlogin = "";
   if (! createpw) createpw = "";
+  if (httpsurface == HTTP_MODERN)
+  {
+    put_modern_createlogin(createlogin, createpw);
+    return;
+  }
   html_putf("<h2><i>Create a new account</i></h2>");
   html_putf("<pre><form method=post action=\"/askok\">\n");
   html_putf("To create your own account, type in your logincallsign\n");
@@ -1085,6 +1132,12 @@ void httpd::put_homepage (char *cmd)
 
   if (! cmd) cmd = "";
   static char tar[] = " target=\"txt\"";
+
+  if (httpsurface == HTTP_MODERN)
+  {
+    put_modern_homepage();
+    return;
+  }
 
   strupr(login);
 //  loaduser(login, u, 0);
@@ -1153,7 +1206,8 @@ void httpd::put_homepage (char *cmd)
 #endif
     {
       html_putf("<a href=\"/logout\" target=_parent>remove cookie</a> |\n");
-      html_putf("<a href=\"/cmd?cmd=ct\"%s>checktime</a><br>\n", tar);
+      html_putf("<a href=\"/cmd?cmd=ct\"%s>checktime</a> |\n", tar);
+      html_putf("<a href=\"/cmd?cmd=a+ht+4\"%s>modern view</a><br>\n", tar);
     }
 /*
 #ifdef _WIN32
@@ -1220,6 +1274,8 @@ void httpd::put_homepage (char *cmd)
         html_putf("<tr><td><a href=\"ask\">&nbsp;%s</a></td></tr>", ms(m_http_createaccount));
     }
 #endif
+    if (! is_guest())
+      html_putf("<tr><td><a href=\"cmd?cmd=a+ht+4\">&nbsp;Modern view</a></td></tr>");
     html_putf("<tr><td><a href=\"logout\">&nbsp;%s</a></td></tr>", ms(m_http_removecookie));
     html_putf("</table>");
     html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
@@ -1312,6 +1368,532 @@ void httpd::put_css_footer (void)
   html_putf("<a href=\"javascript:history.go(-1);\" onMouseOver=\"window.status='&nbsp;Zur&uuml;ck'; return true\" onMouseOut=\"window.status=''\">%s</a>&nbsp;", ms(m_http_goback));
   html_putf("<a href=\"#start\" onMouseOver=\"window.status='&nbsp;Nach oben'; return true\" onMouseOut=\"window.status=''\">%s</a>", ms(m_http_goup));
   html_putf("</td></tr></table></td></tr></table>");
+}
+
+/*---------------------------------------------------------------------------*/
+/*  Modern responsive surface (DL4STE)                                      */
+/*---------------------------------------------------------------------------*/
+
+static void html_puts (const char *s)
+//*************************************************************************
+//
+// Gibt einen (beliebig langen) festen Text als HTML-Code aus.
+// Im Gegensatz zu html_putf gibt es keine Laengenbeschraenkung.
+//
+//*************************************************************************
+{
+  int ht = b->http;
+
+  if (! ht || ! s) return;
+  if ((m.tcpiptrace == 1) || (m.tcpiptrace == 8)) httplog("TX", (char *) s);
+  b->http = 1;
+  while (*s) putv(*(s++));
+  b->http = ht;
+}
+
+/*---------------------------------------------------------------------------*/
+
+static void html_putesc (const char *s)
+//*************************************************************************
+//
+// Gibt einen Text mit HTML-Maskierung aus (fuer Benutzereingaben)
+//
+//*************************************************************************
+{
+  int ht = b->http;
+
+  if (! ht || ! s) return;
+  b->http = 1;
+  while (*s)
+  {
+    switch (*s)
+    {
+      case '<':  html_puts("&lt;"); break;
+      case '>':  html_puts("&gt;"); break;
+      case '&':  html_puts("&amp;"); break;
+      case '"':  html_puts("&quot;"); break;
+      case '\'': html_puts("&#39;"); break;
+      default:   putv(*s);
+    }
+    s++;
+  }
+  b->http = ht;
+}
+
+/*---------------------------------------------------------------------------*/
+
+static int modern_de (void)
+//*************************************************************************
+//
+// 1 wenn der Benutzer eine deutschsprachige Sprachdatei nutzt
+//
+//*************************************************************************
+{
+  char *l = u->sprache;
+
+  if (! l) return 0;
+  if (toupper(l[0]) == 'D' && toupper(l[1]) == 'L') return 1; // DL, DLA
+  if (! stricmp(l, "BAY") || ! stricmp(l, "BW")) return 1;
+  return 0;
+}
+
+#define LNG(de, en) (modern_de() ? (de) : (en))
+
+/*---------------------------------------------------------------------------*/
+
+static int http_file_exists (const char *name)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  FILE *f = s_fopen((char *) name, "srt");
+
+  if (! f) return 0;
+  s_fclose(f);
+  return 1;
+}
+
+/*---------------------------------------------------------------------------*/
+
+static void modern_link (const char *href, const char *label)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  html_puts("<a href=\"");
+  html_puts(href);
+  html_puts("\">");
+  html_puts(label);
+  html_puts("</a>\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::generate_modern_css (void)
+//*************************************************************************
+//
+// Erzeugt http/modern.css, falls die Datei noch nicht existiert.
+// Eine vorhandene Datei (ggf. vom Sysop angepasst) wird nie ueberschrieben.
+//
+//*************************************************************************
+{
+  FILE *cssfile;
+  int i;
+
+  if (http_file_exists("http/modern.css")) return;
+  cssfile = s_fopen("http/modern.css", "sat");
+  if (! cssfile) return;
+  for (i = 0; modern_css_default[i]; i++)
+    fputs(modern_css_default[i], cssfile);
+  s_fclose(cssfile);
+  trace(report, "generate_css", "default http/modern.css created");
+}
+
+/*---------------------------------------------------------------------------*/
+
+int httpd::is_guest (void)
+//*************************************************************************
+//
+//*************************************************************************
+{
+#ifdef _GUEST
+  return ! strcmp(m.guestcall, login);
+#else
+  return 0;
+#endif
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_head (char *title)
+//*************************************************************************
+//
+// HTML5-Kopf der modernen Oberflaeche
+//
+//*************************************************************************
+{
+  html_puts("<!DOCTYPE html>\n");
+  html_putf("<html lang=\"%s\"><head>\n", LNG("de", "en"));
+  html_puts("<meta charset=\"iso-8859-1\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, "
+            "initial-scale=1\">\n"
+            "<meta name=\"color-scheme\" content=\"light dark\">\n"
+            "<meta name=\"format-detection\" content=\"telephone=no\">\n");
+  if (m.httprobots)
+  {
+    html_puts("<meta name=\"robots\" content=\"index,follow\">\n");
+    html_putf("<meta name=\"description\" content=\"Packet Radio Mailbox %s\">\n",
+              m.boxname);
+  }
+  else
+    html_puts("<meta name=\"robots\" content=\"noindex,nofollow\">\n");
+  html_putf("<title>%s - ", m.boxname);
+  html_putesc(title);
+  html_puts("</title>\n<link rel=\"stylesheet\" href=\"/modern.css\">\n");
+  if (http_file_exists("http/favicon.png"))
+    html_puts("<link rel=\"icon\" href=\"/favicon.png\">\n"
+              "<link rel=\"apple-touch-icon\" href=\"/favicon.png\">\n");
+  else if (http_file_exists("http/logo.gif"))
+    html_puts("<link rel=\"icon\" href=\"/logo.gif\">\n");
+  html_puts("</head>\n<body class=\"modern\">\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_homepage (void)
+//*************************************************************************
+//
+// Kopfleiste, Menue und Befehlszeile der modernen Oberflaeche
+//
+//*************************************************************************
+{
+  FILE *f;
+  char line[LINELEN+1];
+  char cmdval[60];
+  char *sep;
+  int guest = is_guest();
+
+  // Kopfleiste
+  html_puts("<input type=\"checkbox\" id=\"navtgl\" class=\"navtgl\">\n"
+            "<header class=\"bar\">\n");
+  html_putf("<label for=\"navtgl\" class=\"burger\" title=\"%s\">&#9776;</label>\n",
+            LNG("Men&uuml;", "Menu"));
+  html_puts("<a class=\"brand\" href=\"/\">");
+  if (http_file_exists("http/logo.gif"))
+    html_puts("<img src=\"/logo.gif\" alt=\"\">");
+  html_putf("<b>%s</b>", m.boxname);
+  html_putf("<small>%s</small></a>\n", m.boxheader);
+  html_putf("<span class=\"who\">%s</span>\n</header>\n", u->call);
+
+  // Menue
+  html_puts("<div class=\"layout\">\n<nav class=\"side\">\n");
+  html_putf("<h3>%s</h3>\n", LNG("Nachrichten", "Mail"));
+  if (! guest)
+  {
+    modern_link("/cmd?cmd=d+n", LNG("Neue Nachrichten", "New mail"));
+    modern_link("/cmd?cmd=d+-20", LNG("Meine Nachrichten", "My mail"));
+    modern_link("/send", LNG("Nachricht schreiben", "Write mail"));
+  }
+  else
+    modern_link("/send", LNG("Nachricht an Sysop", "Mail to sysop"));
+  modern_link("/cmd?cmd=c+300", LNG("Neueste Bulletins", "Newest bulletins"));
+  modern_link("/cmd?cmd=d+b", LNG("Rubriken", "Boards"));
+  modern_link("/cmd?cmd=d+baybox+-30", LNG("OpenBCM-News", "OpenBCM news"));
+  if (! guest)
+    modern_link("/cmd?cmd=ct", LNG("Checkzeit setzen", "Set check time"));
+
+  html_putf("<h3>%s</h3>\n", LNG("System", "System"));
+  modern_link("/cmd?cmd=log", LNG("Letzte Logins", "Recent logins"));
+  modern_link("/cmd?cmd=slog", LNG("Systemlog", "System log"));
+  modern_link("/cmd?cmd=st+f", LNG("Forward-Status", "Forward status"));
+  modern_link("/cmd?cmd=d+-n+u+m", LNG("H&auml;ngende Nachrichten", "Stuck mail"));
+  modern_link("/cmd?cmd=p+-sfn", LNG("Unbekannte Boxen", "Unknown BBS"));
+  modern_link("/cmd?cmd=ps", LNG("Prozesse", "Processes"));
+  modern_link("/cmd?cmd=u", LNG("Benutzer online", "Users online"));
+  modern_link("/cmd?cmd=v", "Version");
+
+  html_putf("<h3>%s</h3>\n", LNG("Hilfe", "Help"));
+  modern_link("/cmd?cmd=h+index", LNG("Hilfe-Index", "Help index"));
+  modern_link("/cmd?cmd=h+httpnewbie", LNG("F&uuml;r Einsteiger", "For newbies"));
+
+  // Eigene Menuepunkte des Sysops: http/modernmenu.txt
+  // Format je Zeile: Bezeichnung|Adresse   (# = Kommentar,
+  //                  "== Titel" beginnt eine neue Gruppe)
+  f = s_fopen("http/modernmenu.txt", "lrt");
+  if (f)
+  {
+    while (fgets(line, LINELEN, f))
+    {
+      cut_blanktab(line);
+      sep = line + strlen(line);
+      while (sep > line && (sep[-1] == '\n' || sep[-1] == '\r')) *--sep = 0;
+      if (! *line || *line == '#') continue;
+      if (! strncmp(line, "==", 2))
+      {
+        html_puts("<h3>");
+        html_putesc(line[2] == ' ' ? line + 3 : line + 2);
+        html_puts("</h3>\n");
+        continue;
+      }
+      sep = strchr(line, '|');
+      if (! sep) continue;
+      *sep++ = 0;
+      html_puts("<a href=\"");
+      html_putesc(sep);
+      html_puts("\">");
+      html_putesc(line);
+      html_puts("</a>\n");
+    }
+    s_fclose(f);
+  }
+
+  html_putf("<h3>%s</h3>\n", LNG("Konto", "Account"));
+#ifdef _GUEST
+  if (guest)
+  {
+    if (m.httpguestfirst)
+      modern_link("/userlogin", LNG("Anmelden", "Log in"));
+    if (m.httpaccount && (isamprnet(b->peerip) == 0))
+      modern_link("/ask", LNG("Zugang anlegen", "Create account"));
+  }
+#endif
+  if (! guest)
+    modern_link("/cmd?cmd=a+ht+2", LNG("Klassische Ansicht", "Classic view"));
+  modern_link("/logout", LNG("Abmelden", "Log out"));
+  html_puts("</nav>\n<main>\n");
+
+  // Befehlszeile, zuletzt ausgefuehrter Befehl bleibt stehen
+  *cmdval = 0;
+  if (! stricmp(uri, "/cmd")) get_postarea("cmd=", cmdval, 59);
+  html_puts("<form class=\"cmd\" method=\"get\" action=\"/cmd\">"
+            "<input name=\"cmd\" autocapitalize=\"off\" autocomplete=\"off\" "
+            "autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\" value=\"");
+  html_putesc(cmdval);
+  html_putf("\" placeholder=\"%s\" aria-label=\"%s\">",
+            LNG("Befehl, z.B. d b", "Command, e.g. d b"),
+            LNG("Befehl", "Command"));
+  html_putf("<button type=\"submit\">%s</button></form>\n",
+            LNG("Ausf&uuml;hren", "Run"));
+
+  // Startseite: Schnellzugriff und optionaler Begruessungstext
+  if (! strcmp(uri, "/"))
+  {
+    html_puts("<div class=\"tiles\">\n");
+    if (! guest)
+    {
+      html_putf("<a href=\"/cmd?cmd=d+n\">%s<small>d n</small></a>\n",
+                LNG("Neue Nachrichten", "New mail"));
+      html_putf("<a href=\"/send\">%s<small>send</small></a>\n",
+                LNG("Schreiben", "Write"));
+    }
+    html_putf("<a href=\"/cmd?cmd=c+300\">%s<small>c 300</small></a>\n",
+              LNG("Neueste", "Newest"));
+    html_putf("<a href=\"/cmd?cmd=d+b\">%s<small>d b</small></a>\n",
+              LNG("Rubriken", "Boards"));
+    html_putf("<a href=\"/cmd?cmd=h+index\">%s<small>h index</small></a>\n",
+              LNG("Hilfe", "Help"));
+    html_puts("</div>\n");
+    f = s_fopen("http/modernhome.html", "lrt");
+    if (f)
+    {
+      html_puts("<div class=\"card\">\n");
+      while (fgets(line, LINELEN, f)) html_puts(line);
+      s_fclose(f);
+      html_puts("</div>\n");
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_footer (void)
+//*************************************************************************
+//
+// Fusszeile mit Datenschutz-/Cookie-Hinweis
+//
+//*************************************************************************
+{
+  html_puts("</main>\n</div>\n<footer class=\"foot\">\n");
+  html_putf("<div>%s &middot; " STD_BOXHEADER " " VNUMMER " &middot; %s</div>\n",
+            m.boxname, datestr(ad_time(), 12));
+  html_putf("<details><summary>%s</summary>\n<p>",
+            LNG("Datenschutz &amp; Cookies", "Privacy &amp; cookies"));
+  if (m.httpcookie)
+  {
+    if (modern_de())
+    {
+      html_putf("Diese Mailbox speichert nur ein technisch notwendiges "
+                "Anmelde-Cookie (Name &bdquo;%s&ldquo;), ", m.boxname);
+      html_puts("damit du angemeldet bleibst. Es enth&auml;lt Rufzeichen "
+                "und Passwort, l&auml;uft nach etwa 30 Tagen ab und wird "
+                "beim Abmelden gel&ouml;scht. ");
+      html_puts("Es gibt keine Tracking-, Statistik- oder Werbe-Cookies "
+                "und keine Inhalte von Drittanbietern. ");
+      html_puts("F&uuml;r technisch notwendige Cookies ist keine "
+                "Einwilligung n&ouml;tig (&sect; 25 Abs. 2 TDDDG, "
+                "Art. 5 Abs. 3 ePrivacy-Richtlinie).");
+    }
+    else
+    {
+      html_putf("This mailbox only stores one strictly necessary login "
+                "cookie (name &ldquo;%s&rdquo;) ", m.boxname);
+      html_puts("to keep you logged in. It contains callsign and password, "
+                "expires after about 30 days and is deleted when you log out. ");
+      html_puts("There are no tracking, statistics or advertising cookies "
+                "and no third-party content.");
+    }
+  }
+  else
+    html_puts(LNG("Diese Mailbox setzt keine Cookies. Die Anmeldung "
+                  "merkt sich nur dein Browser bis zum Schlie&szlig;en.",
+                  "This mailbox does not set any cookies. Only your browser "
+                  "remembers the login until it is closed."));
+  html_puts("</p>\n");
+  if (http_file_exists("http/privacy.html"))
+    html_putf("<p><a href=\"/privacy.html\">%s</a></p>\n",
+              LNG("Datenschutzerkl&auml;rung", "Privacy policy"));
+  html_puts("</details>\n</footer>\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_error (char *phrase)
+//*************************************************************************
+//
+// Fehler-, Anmelde- und Abmeldeseite der modernen Oberflaeche.
+// Das Stylesheet wird inline mitgeschickt, da /modern.css vor der
+// Anmeldung nicht abrufbar ist.
+//
+//*************************************************************************
+{
+  char guestpw_[NAMELEN+5];
+
+  html_puts("<!DOCTYPE html>\n<html><head><meta charset=\"iso-8859-1\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, "
+            "initial-scale=1\">\n"
+            "<meta name=\"robots\" content=\"noindex,nofollow\">\n");
+  html_putf("<title>%s</title>\n", m.boxname);
+  html_puts("<style>:root{color-scheme:light dark}"
+            "body{margin:0;padding:0 1rem;font:16px/1.5 system-ui,-apple-system,"
+            "\"Segoe UI\",Roboto,Arial,sans-serif;background:#f4f6f9;"
+            "color:#1c2330}"
+            ".box{max-width:34rem;margin:3rem auto;padding:1.5rem;"
+            "background:#fff;border:1px solid #d9dee7;border-radius:10px}"
+            "h1{margin:0 0 1rem;font-size:1.4rem;color:#1f6feb}"
+            ".btn{display:inline-block;padding:.6rem 1.1rem;border-radius:10px;"
+            "background:#1f6feb;color:#fff;text-decoration:none;"
+            "font-weight:600}"
+            "small{color:#5b6474}"
+            "@media(prefers-color-scheme:dark){body{background:#0d1117;"
+            "color:#e6edf3}.box{background:#161b22;border-color:#30363d}"
+            "h1{color:#58a6ff}}</style>\n");
+  html_puts("</head>\n<body><div class=\"box\">\n");
+  html_putf("<h1>%s</h1>\n", m.boxname);
+  if (status == 503)
+  {
+    html_puts("<p>");
+    html_putf(ms(m_maintenance), m.boxname);
+    html_puts("</p>\n");
+  }
+  else if (logout)
+  {
+    html_puts("<p><b>Abgemeldet.</b> Das Anmelde-Cookie wurde gel&ouml;scht. "
+              "Bitte alle Browserfenster schlie&szlig;en, damit auch der "
+              "Browser die Anmeldung vergisst.</p>\n");
+    html_puts("<p><small>Logged out. The login cookie has been removed. "
+              "Close all browser windows so the browser forgets the "
+              "login as well.</small></p>\n");
+    html_puts("<p><a class=\"btn\" href=\"/\">Neu anmelden / Log in</a></p>\n");
+  }
+  else if (status == 401)
+  {
+    html_puts("<p><b>Anmeldung erforderlich.</b> Bitte mit Rufzeichen und "
+              "Mailbox-Passwort anmelden.</p>\n"
+              "<p><small>Login required. Please log in with your callsign "
+              "and mailbox password.</small></p>\n");
+#ifdef _GUEST
+    if (strcmp(m.guestcall, "OFF"))
+    {
+      get_ttypw(m.guestcall, guestpw_);
+      if (strlen(guestpw_) > 1)
+      {
+        html_putf("<p>Gastzugang (nur lesen) / guest access (read only): "
+                  "<b>%s</b> / <b>%s</b></p>\n", m.guestcall, guestpw_);
+        html_putf("<p><small>Voller Zugang / full access: Sysop %s"
+                  "</small></p>\n", m.sysopcall);
+      }
+    }
+#endif
+    html_puts("<p><a class=\"btn\" href=\"/\">Anmelden / Log in</a></p>\n");
+  }
+  else
+  {
+    html_putf("<p><b>%s (%d)</b></p>\n", phrase, status);
+    html_puts("<p>Bei der Anfrage ist ein Fehler aufgetreten.<br>"
+              "<small>An error occurred while processing your query."
+              "</small></p>\n"
+              "<p><a class=\"btn\" href=\"/\">Startseite / Home</a></p>\n");
+  }
+  html_puts("<p><small>" STD_BOXHEADER " " VNUMMER "</small></p>\n");
+  html_puts("</div></body></html>\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_sendform (char *to, char *lt, char *subj, char *read_)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  html_putf("<h1>%s</h1>\n", LNG("Nachricht schreiben", "Write mail"));
+  html_puts("<form class=\"form card\" method=\"post\" action=\"/sendok\">\n"
+            "<div class=\"row\">\n");
+  html_putf("<label>%s", LNG("An", "To"));
+  if (! strcmp(to, m.sysopcall) && m.httpshowsysopcall)
+  {
+    html_putf(" <span>%s</span><input type=\"hidden\" name=\"to\" value=\"%s\">",
+              to, to);
+  }
+  else
+  {
+    html_puts("<input type=\"text\" name=\"to\" autocapitalize=\"characters\" "
+              "autocomplete=\"off\" spellcheck=\"false\" required "
+              "placeholder=\"DB1ABC / ALLE @ DL\" value=\"");
+    if (strcmp(to, m.sysopcall)) html_putesc(to);
+    html_puts("\">");
+  }
+  html_puts("</label>\n");
+  html_putf("<label>%s<input type=\"text\" name=\"life\" inputmode=\"numeric\" "
+            "value=\"", LNG("Lebensdauer (Tage)", "Lifetime (days)"));
+  html_putesc(lt);
+  html_puts("\"></label>\n</div>\n");
+  html_putf("<label>%s<input type=\"text\" name=\"subj\" maxlength=\"79\" "
+            "required value=\"", LNG("Titel", "Subject"));
+  html_putesc(subj);
+  html_puts("\"></label>\n");
+  html_putf("<label>%s<textarea name=\"text\" rows=\"15\" cols=\"79\" "
+            "wrap=\"soft\">\n", LNG("Text", "Text"));
+  if (read_ && *read_)
+    mbread(read_, 3);
+  html_puts("</textarea></label>\n<div class=\"actions\">");
+  html_putf("<button type=\"submit\">%s</button>",
+            LNG("Senden", "Send"));
+  html_putf("<button type=\"reset\" class=\"sec\">%s</button>",
+            LNG("Zur&uuml;cksetzen", "Reset"));
+  html_puts("</div>\n</form>\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_createlogin (char *createlogin, char *createpw)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  html_putf("<h1>%s</h1>\n", LNG("Zugang anlegen", "Create account"));
+  html_puts("<form class=\"form card\" method=\"post\" action=\"/askok\">\n");
+  if (modern_de())
+    html_putf("<p>Rufzeichen eingeben und ein Passwort (max. 8 Zeichen) "
+              "w&auml;hlen. Das geht nur, wenn f&uuml;r dein Rufzeichen noch "
+              "kein Passwort gesetzt ist. Sonst bitte an den Sysop (%s) "
+              "schreiben.</p>\n", m.sysopcall);
+  else
+    html_putf("<p>Enter your callsign and choose a password (max. 8 "
+              "characters). This only works if no password is set for your "
+              "callsign yet; otherwise write to the sysop (%s).</p>\n",
+              m.sysopcall);
+  html_putf("<label>%s<input type=\"text\" name=\"createlogin\" "
+            "autocapitalize=\"characters\" maxlength=\"9\" required value=\"",
+            LNG("Rufzeichen", "Callsign"));
+  html_putesc(createlogin);
+  html_puts("\"></label>\n");
+  html_putf("<label>%s<input type=\"password\" name=\"createpw\" "
+            "autocomplete=\"new-password\" maxlength=\"8\" required value=\"",
+            LNG("Passwort", "Password"));
+  html_putesc(createpw);
+  html_puts("\"></label>\n<div class=\"actions\">");
+  html_putf("<button type=\"submit\">%s</button></div>\n</form>\n",
+            LNG("Anlegen", "Create"));
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1419,6 +2001,7 @@ void httpd::start_http (char *name)
   httpsurface = 0;
   *cookie_login = *cookie_pw = 0; //oe3dzw, Initialisierung
   generate_css();
+  generate_modern_css();
   get_request();
   if (status == 200 && method != HEAD)
   {
@@ -1495,6 +2078,10 @@ void httpd::start_http (char *name)
       {
         if (httpsurface == 0)
         put_header(head);
+        if (httpsurface == HTTP_MODERN)
+          html_putf("<input type=\"checkbox\" id=\"wrap\" class=\"wraptgl\">"
+                    "<label for=\"wrap\" class=\"wraplbl\">%s</label>\n",
+                    modern_de() ? "Zeilen umbrechen" : "Wrap lines");
         html_putf("<pre class=\"textfeld\">");
         mblogin(login, login_silent, "HTTP");
         mailbef(cmd, 0);
@@ -1706,6 +2293,8 @@ void httpd::start_http (char *name)
       {
         if (httpsurface == 1)
           put_css_footer();
+        if (httpsurface == HTTP_MODERN)
+          put_modern_footer();
         html_putf("</body></html>");
       }
       else put_header(NULL);

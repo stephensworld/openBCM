@@ -329,7 +329,7 @@ Beispiel:       a h 1
 
 Intern ist der erweiterte Connect-Text unter "msg/cnew.<lang>" gespeichert.
 \\ALTER.HTTPSURFACE
-Syntax: Alter HTtpsurface [ 0 | 1 | 2 | 3 ]
+Syntax: Alter HTtpsurface [ 0 | 1 | 2 | 3 | 4 ]
 
 Legt das Aussehen der HTTP-Oberflaeche fest.
 
@@ -337,6 +337,7 @@ Legt das Aussehen der HTTP-Oberflaeche fest.
    1 -> aktiviert die schlichte Oberflaeche mit Frames und ohne CSS-Support
    2 -> aktiviert die schicke Oberflaeche ohne Frames aber mit CSS-Support
    3 -> aktiviert die schlichte Oberflaeche ohne Frames und ohne CSS-Support
+   4 -> aktiviert die moderne Oberflaeche (Smartphone-tauglich, Dunkelmodus)
 
 Beispiel:       a ht 0
 
@@ -1740,14 +1741,23 @@ Setzt die Vorgabe fuer Alter FHold.
 Siehe auch "Help Alter FHold"
 \\DEFHTTPSURFACE
 (Sysop, init.bcm, nur Linux/Win32)
-Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 ]
-(Vorgabe: 1)
+Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 ]
+(Vorgabe: 3)
 
 Mit dem Parameter DEFHTTPSURFACE kann der Sysop die Defaulteinstellung fuer
 die HTTP-Oberflaeche der Mailbox auswaehlen:
   defhttps 0   einfache Oberflaeche mit Frames und ohne CSS-Support
   defhttps 1   schicke Oberflaeche ohne Frames und mit CSS-Support
   defhttps 2   einfache Oberflaeche ohne Frames und ohne CSS-Support
+  defhttps 3   moderne Oberflaeche (responsive, Smartphone, Dunkelmodus)
+
+Die moderne Oberflaeche wird ueber diese Dateien angepasst:
+  http/modern.css       Farben und Aussehen (wird einmalig erzeugt)
+  http/modernmenu.txt   eigene Menuepunkte, je Zeile "Bezeichnung|Adresse",
+                        "== Titel" beginnt eine neue Gruppe
+  http/modernhome.html  eigener Text auf der Startseite (HTML)
+  http/privacy.html     eigene Datenschutzerklaerung (wird verlinkt)
+  http/logo.gif, http/favicon.png   Logo bzw. Symbol
 
 Fuer die Oberflaeche mit CSS-Support kann man durch die Datei "http/style.css"
 das Aussehen der Oberflaeche weiter beeinflussen (Farben, Fonts, Hintergrund-
@@ -3218,7 +3228,16 @@ Die Defaulteinstellung ist der Wert "0" und braucht im Regelfall auch nicht
 geaendert werden.
 
 Siehe auch "Help GUESTCALL"
-\\HTTPGUESTFIRST
+\\HTTPCOOKIE
+(Sysop, init.bcm, nur Linux/Win32)
+Syntax: HTTPCOOKIE [ 0 | 1 ]
+(Vorgabe: 1)
+
+Mit 1 setzt die Mailbox nach der Anmeldung ein technisch notwendiges
+Anmelde-Cookie (keine Einwilligung noetig, Hinweis steht in der Fusszeile
+der modernen Oberflaeche). Mit 0 wird gar kein Cookie gesetzt; der Browser
+merkt sich die Anmeldung dann nur bis zum Schliessen.
+\HTTPGUESTFIRST
 (Sysop, init.bcm, nur Linux/Win32)
 Syntax: HTTPGUESTFIRST [ 0 | 1 ]
 (Vorgabe: 0)

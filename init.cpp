@@ -90,7 +90,7 @@ static char *beftab[]=
     "NOUNKNOWNROUTE", "ASKLOGIN", "SMOOTHHEADER", "SFONLY", "M_FILTER",
     "OLDUMAIL", "LTQUERY", "DEFSTATUS", "TELLMODE", "NOPOPSMTP", "HTTPACCOUNT",
     "DEFHTTPSURFACE", "HTTPGUESTFIRST", "HTTPTTYPW", "HTTPSHOWSYSOPCALL",
-    "HTTPROBOTS", "UNSECURETTYPW",
+    "HTTPROBOTS", "UNSECURETTYPW", "HTTPCOOKIE",
     "HOLDTIME", "DEFREA", "DEFHOLD",
 #ifdef HB9EAS_DEBUG
     "HB9EAS_DEBUG",
@@ -181,7 +181,7 @@ static enum befnum
     nounknownroute, asklogin, smoothheader, sfonly, m_filter,
     oldumail, ltquery, defstatus, tellmode, nopopsmtp, httpaccount,
     defhttpsurface, httpguestfirst, httpttypw, httpshowsysopcall,
-    httprobots, unsecurettypw,
+    httprobots, unsecurettypw, httpcookie,
     holdtime, defrea, defhold
 #ifdef HB9EAS_DEBUG
     ,hb9eas_debug
@@ -348,7 +348,7 @@ int mbinitbef (char *befbuf, handle inifile)
       case defhttpsurface:
            {
              m.defhttpsurface = atoi(befbuf);
-             if (m.defhttpsurface > 2) m.defhttpsurface = 2;
+             if (m.defhttpsurface > 3) m.defhttpsurface = 3;
              if (m.defhttpsurface < 0) m.defhttpsurface = 0;
            } break;
       case httpguestfirst:
@@ -368,6 +368,12 @@ int mbinitbef (char *befbuf, handle inifile)
              m.httpshowsysopcall = atoi(befbuf);
              if (m.httpshowsysopcall > 1) m.httpshowsysopcall = 1;
              if (m.httpshowsysopcall < 0) m.httpshowsysopcall = 0;
+           } break;
+      case httpcookie:
+           {
+             m.httpcookie = atoi(befbuf);
+             if (m.httpcookie > 1) m.httpcookie = 1;
+             if (m.httpcookie < 0) m.httpcookie = 0;
            } break;
       case httprobots:
            {
@@ -1024,9 +1030,10 @@ void mbinit (void)
                          // 1=SMTP auch ohne POP moeglich
   m.httpaccount = 0;     // 0="create account" bei guest-login nicht moeglich
                          // 1="create account" bei guest-login moeglich
-  m.defhttpsurface = 1;  // 0=Frames, kein CSS Support
+  m.defhttpsurface = 3;  // 0=Frames, kein CSS Support
                          // 1=keine Frames, CSS Support
                          // 2=keine Frames, kein CSS Support
+                         // 3=modern, responsive (Smartphone), HTML5
   m.httpguestfirst = 0;  // 0=bei httpd-Zugriff normaler Userlogin
                          // 1=immer erst Gastlogin bei httpd-Zugriff
 #ifdef INETMAILGATE
@@ -1042,6 +1049,8 @@ void mbinit (void)
   m.httpshowsysopcall = 1; // 0=http sysopcallsign is not shown at guest send
                            //   dialog (antispam), 1=call is shown
   m.httprobots = 1;      // 0=http robots access denied, 1=allowed
+  m.httpcookie = 1;      // 0=kein Login-Cookie (nur HTTP-Basic-Auth)
+                         // 1=Login-Cookie (technisch notwendig)
   m.unsecurettypw = 0;   // 0=nur Sysop und User mit bereits gesetztem TTYPW
                          //   kann TTYPW aendern
                          // 1=wie 0, User mit PWOK koennen ebenfalls aendern
@@ -1141,7 +1150,7 @@ void mbinit (void)
   m.readlock = 0;
   m.createboard = 1;
   m.nopurge = 0;
-  m.defhttpsurface = 1;
+  m.defhttpsurface = 3;
 #ifdef _BCMNET_LOGIN
   m.ltquery = 1;
 #else
@@ -1317,6 +1326,7 @@ void mbparsave (void)
     fprintf(f, "httpttypw %d\n", m.httpttypw);
     fprintf(f, "httpshowsysopcall %d\n", m.httpshowsysopcall);
     fprintf(f, "httprobots %d\n", m.httprobots);
+    fprintf(f, "httpcookie %d\n", m.httpcookie);
     fprintf(f, "unsecurettypw %d\n", m.unsecurettypw);
 #ifdef INETMAILGATE
     fprintf(f, "internetmailgate %s\n", m.internetmailgate);

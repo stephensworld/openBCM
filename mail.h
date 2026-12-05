@@ -578,6 +578,7 @@ typedef struct user_t
                                     //     1=>alte Oberflaeche mit Frames und ohne CSS-Support
                                     //     2=>neue Oberflaeche ohne Frames und mit CSS-Support
                                     //     3=>alte Oberflaeche ohne Frames und ohne CSS-Support
+                                    //     4=>moderne Oberflaeche (responsive, HTML5)
   char     restplatz[USERDBREST];   // 88 Restplatz -> USERDBREST definieren!!
 
   short unsigned filepos_old;       //  2 Position im Userfile (altes Format)
@@ -1070,6 +1071,7 @@ typedef struct mailpara_t
   unsigned httpttypw;
   unsigned httpshowsysopcall;
   unsigned httprobots;
+  unsigned httpcookie;
   unsigned unsecurettypw;
 #ifdef INETMAILGATE
   char     internetmailgate[CALLEN+1];

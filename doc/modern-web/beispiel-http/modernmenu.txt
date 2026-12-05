@@ -1,0 +1,15 @@
+# Eigene Menuepunkte fuer die moderne Weboberflaeche
+# Datei nach  http/modernmenu.txt  kopieren.
+#
+# Format:  Bezeichnung|Adresse
+# "== Titel" beginnt eine neue Gruppe, "#" ist ein Kommentar.
+# Mailbox-Befehle werden als /cmd?cmd=<befehl> eingetragen,
+# Leerzeichen als "+".
+
+== Rubriken
+Amateurfunk allgemein|/cmd?cmd=l+amsat
+DX-Meldungen|/cmd?cmd=l+dx
+Wetter|/cmd?cmd=l+wetter
+
+== Links
+OpenBCM-Hilfe|/cmd?cmd=h+index

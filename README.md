@@ -1,3 +1,13 @@
+openBCM - moderne Weboberflaeche (DL4STE)
+=========================================
+
+Dieser Fork ergaenzt die eingebaute HTTP-Oberflaeche um eine moderne,
+smartphone-taugliche Ansicht. Die klassischen Ansichten bleiben erhalten.
+Details, Einstellungen und Screenshots: doc/modern-web/README.md
+
+This fork adds a modern, mobile friendly web surface to the built-in HTTP
+interface; the classic surfaces are kept. See doc/modern-web/README.md
+
 openBCM <= 2.x (1.xx)
 ======================
 

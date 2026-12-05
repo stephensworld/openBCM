@@ -126,7 +126,7 @@ void defaultuser (char *usercall, user_t *uu)
   uu->fhold = m.defhold;
   uu->paclen = m.paclen;
   uu->readlock = m.defrea;
-  uu->httpsurface = m.defhttpsurface;
+  uu->httpsurface = 0; // 0 = Sysop-Vorgabe (defhttpsurface) nutzen
   for (i = 0; i < 8; i++) uu->opt[i] = m.opt[i];
   uu->lastload = lastload; // damits abgespeichert wird
   us_deletecache();

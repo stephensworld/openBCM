@@ -301,7 +301,7 @@ switched off, but the menu will be shown like in helplevel "2".
 
 Example:   A H 1    sets the helplevel to 1
 \\ALTER.HTTPSURFACE
-Syntax: A(LTER) HT(TPSURFACE) [ 0 | 1 | 2 | 3 ]
+Syntax: A(LTER) HT(TPSURFACE) [ 0 | 1 | 2 | 3 | 4 ]
 
 Configures the look'n'feel of the HTTP surface.
 
@@ -309,6 +309,7 @@ Configures the look'n'feel of the HTTP surface.
    1 -> activates the simple surface with frames but without CSS support
    2 -> activates the nice surface without frames but with CSS support
    3 -> activates the simple surface without frames and without CSS support
+   4 -> activates the modern surface (mobile friendly, dark mode)
 
 Example:       a ht 0
 
@@ -1515,14 +1516,23 @@ Sets default ALTER FHOLD value.
 See also HELP ALTER FHOLD
 \\DEFHTTPSURFACE
 (only sysop, init.bcm, only Linux/Win32)
-Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 ]
-(default: 1)
+Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 ]
+(default: 3)
 
 With this parameter the default view of the surface of the http service
 can be selected:
   defhttps 0   simple surface with frames and without CSS-support
   defhttps 1   nice looking surface without frames und with CSS-support
   defhttps 2   simple surface without frames and without CSS-support
+  defhttps 3   modern surface (responsive, smartphone, dark mode)
+
+The modern surface is configured with these files:
+  http/modern.css       colours and look (created once)
+  http/modernmenu.txt   own menu entries, one "Label|URL" per line,
+                        "== Title" starts a new group
+  http/modernhome.html  own text on the start page (HTML)
+  http/privacy.html     own privacy policy (gets linked)
+  http/logo.gif, http/favicon.png   logo and icon
 
 The file "http/style.css" can be used to do further configuration of colors,
 fonts, background-images of the appearence when a CSS-surface is selected.
@@ -2908,7 +2918,16 @@ The default value is "0" and must not changed until the sysop wants this
 special feature enabled.
 
 See also HELP GUESTCALL
-\\HTTPGUESTFIRST
+\\HTTPCOOKIE
+(only sysop, init.bcm, only Linux/Win32)
+Syntax: HTTPCOOKIE [ 0 | 1 ]
+(default: 1)
+
+With 1 the mailbox sets a strictly necessary login cookie after login
+(no consent required, a notice is shown in the footer of the modern
+surface). With 0 no cookie is set at all; the browser then remembers the
+login only until it is closed.
+\HTTPGUESTFIRST
 (only sysop, init.bcm, only Linux/Win32)
 Syntax: HTTPGUESTFIRST [ 0 | 1 ]
 (default: 0)
