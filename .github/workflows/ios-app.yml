@@ -1,0 +1,23 @@
+name: iOS-App
+
+on:
+  push:
+    paths:
+      - "ios-app/**"
+      - ".github/workflows/ios-app.yml"
+  pull_request:
+    paths:
+      - "ios-app/**"
+
+jobs:
+  linux:
+    name: OpenBCMKit bauen und testen (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    defaults:
+      run:
+        working-directory: ios-app
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test

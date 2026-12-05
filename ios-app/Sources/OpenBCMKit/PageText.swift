@@ -1,0 +1,188 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+
+/// Turns a page of the mailbox's web interface into the lines of terminal
+/// text it carries.
+///
+/// The mailbox runs the command and writes its terminal output into a
+/// `<pre>` block. It escapes `<` and `>` of the text (not always `&`) and
+/// adds links to message numbers and boards. Each line is kept both raw
+/// (to read the links) and as plain text.
+public struct PageText: Sendable {
+    public struct Line: Sendable {
+        /// The line as sent, with tags and entities.
+        public var raw: String
+        /// The line without tags, entities decoded.
+        public var text: String
+        /// Targets of the links on this line, in order.
+        public var links: [String]
+    }
+
+    public var lines: [Line]
+
+    /// Text of all lines, joined with newlines.
+    public var text: String { lines.map(\.text).joined(separator: "\n") }
+
+    public init(data: Data) {
+        self.init(html: TextDecoding.decodeLines(data))
+    }
+
+    public init(html: String) {
+        let block = PageText.preBlock(in: html)
+        let normalized = block.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
+            let raw = String(raw)
+            return Line(raw: raw, text: PageText.plain(raw), links: PageText.links(in: raw))
+        }
+        // Drop the empty first line right after `<pre>`.
+        while let first = lines.first, first.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeFirst()
+        }
+    }
+
+    /// Content of the terminal block: from the first `<pre` (after its `>`)
+    /// to the last `</pre>`. Pages without such a block yield all their text.
+    static func preBlock(in html: String) -> String {
+        guard let open = html.range(of: "<pre", options: .caseInsensitive),
+              let openEnd = html.range(of: ">", range: open.upperBound..<html.endIndex)
+        else { return html }
+        let rest = openEnd.upperBound..<html.endIndex
+        if let close = html.range(of: "</pre>", options: [.caseInsensitive, .backwards], range: rest) {
+            return String(html[openEnd.upperBound..<close.lowerBound])
+        }
+        return String(html[rest])
+    }
+
+    /// Removes tags and decodes entities.
+    static func plain(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.count)
+        var inTag = false
+        for ch in raw {
+            if inTag {
+                if ch == ">" { inTag = false }
+            } else if ch == "<" {
+                inTag = true
+            } else {
+                out.append(ch)
+            }
+        }
+        return decodeEntities(out)
+    }
+
+    static func decodeEntities(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        var out = ""
+        var i = s.startIndex
+        while i < s.endIndex {
+            let ch = s[i]
+            if ch == "&", let semi = s[i...].prefix(10).firstIndex(of: ";") {
+                let name = s[s.index(after: i)..<semi]
+                if let decoded = entity(String(name)) {
+                    out.append(decoded)
+                    i = s.index(after: semi)
+                    continue
+                }
+            }
+            out.append(ch)
+            i = s.index(after: i)
+        }
+        return out
+    }
+
+    private static func entity(_ name: String) -> Character? {
+        switch name.lowercased() {
+        case "lt": return "<"
+        case "gt": return ">"
+        case "amp": return "&"
+        case "quot": return "\""
+        case "apos": return "'"
+        case "nbsp": return " "
+        default:
+            if name.hasPrefix("#x") || name.hasPrefix("#X"), let v = UInt32(name.dropFirst(2), radix: 16),
+               let u = Unicode.Scalar(v) { return Character(u) }
+            if name.hasPrefix("#"), let v = UInt32(name.dropFirst()), let u = Unicode.Scalar(v) {
+                return Character(u)
+            }
+            return nil
+        }
+    }
+
+    /// `href` targets of the links on a raw line.
+    static func links(in raw: String) -> [String] {
+        var result: [String] = []
+        var search = raw.startIndex..<raw.endIndex
+        while let r = raw.range(of: "href=\"", options: .caseInsensitive, range: search) {
+            guard let end = raw[r.upperBound...].firstIndex(of: "\"") else { break }
+            result.append(decodeEntities(String(raw[r.upperBound..<end])))
+            search = raw.index(after: end)..<raw.endIndex
+        }
+        return result
+    }
+
+    /// The mailbox command carried by a link such as `/cmd?cmd=READ+AMSAT+2`,
+    /// as words (`["READ", "AMSAT", "2"]`).
+    static func commandWords(ofLink link: String) -> [String]? {
+        guard let q = link.range(of: "cmd=") else { return nil }
+        var value = String(link[q.upperBound...])
+        if let amp = value.firstIndex(of: "&") { value = String(value[..<amp]) }
+        value = value.replacingOccurrences(of: "+", with: " ")
+        value = value.removingPercentEncoding ?? value
+        return value.split(separator: " ").map(String.init)
+    }
+
+    /// The message a `READ` link on this line points to.
+    static func readRef(in line: Line) -> MessageRef? {
+        for link in line.links {
+            guard let words = commandWords(ofLink: link), words.count >= 3,
+                  words[0].uppercased().hasPrefix("R"),
+                  let number = Int(words[2]) else { continue }
+            return MessageRef(board: words[1], number: number)
+        }
+        return nil
+    }
+}
+
+/// Decoding of the bytes the mailbox sends. Text is stored as it arrived:
+/// mostly ISO 8859-1, newer messages often UTF-8, all without a charset.
+public enum TextDecoding {
+    public static func decode(_ data: Data) -> String {
+        if let s = String(data: data, encoding: .utf8) { return s }
+        // Byte for byte as Windows-1252 (ISO 8859-1 plus the € and quotes
+        // some programs put into 0x80...0x9F). Done by hand: not every
+        // Foundation knows these encodings.
+        var scalars = String.UnicodeScalarView()
+        for byte in data {
+            if (0x80...0x9F).contains(byte), let mapped = cp1252[Int(byte - 0x80)] {
+                scalars.append(mapped)
+            } else {
+                scalars.append(Unicode.Scalar(byte))
+            }
+        }
+        return String(scalars)
+    }
+
+    private static let cp1252: [Unicode.Scalar?] = [
+        "\u{20AC}", nil, "\u{201A}", "\u{0192}", "\u{201E}", "\u{2026}", "\u{2020}", "\u{2021}",
+        "\u{02C6}", "\u{2030}", "\u{0160}", "\u{2039}", "\u{0152}", nil, "\u{017D}", nil,
+        nil, "\u{2018}", "\u{2019}", "\u{201C}", "\u{201D}", "\u{2022}", "\u{2013}", "\u{2014}",
+        "\u{02DC}", "\u{2122}", "\u{0161}", "\u{203A}", "\u{0153}", nil, "\u{017E}", "\u{0178}",
+    ]
+
+    /// Decodes each line on its own: mixed messages (an ISO 8859-1 header
+    /// with a UTF-8 text) are common after forwarding.
+    public static func decodeLines(_ data: Data) -> String {
+        if let s = String(data: data, encoding: .utf8) { return s }
+        var out = ""
+        var start = data.startIndex
+        for i in data.indices where data[i] == 0x0A {
+            out += decode(Data(data[start...i]))
+            start = data.index(after: i)
+        }
+        if start < data.endIndex { out += decode(Data(data[start...])) }
+        return out
+    }
+}

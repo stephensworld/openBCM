@@ -1,0 +1,9 @@
+OpenBCM app for iPhone and iPad
+Copyright 2026 Stephan Eichmeier (DL4STE)
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for details.
+
+The app is an independent client. It contains no code of the OpenBCM
+mailbox, which is licensed separately under the GNU GPL v2 (see the
+parent directory of this folder).

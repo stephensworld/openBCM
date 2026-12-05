@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+*.xcodeproj/
+App/OpenBCM/Info.plist
+App/Config/Local.xcconfig

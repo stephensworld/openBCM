@@ -1,0 +1,148 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+import XCTest
+@testable import OpenBCMKit
+
+/// The fixtures are answers of real mailboxes: an unchanged OpenBCM 1.13
+/// in English (`en-`) and German (`de-`), and DB0FFL with its plain text
+/// view (`db0ffl-`).
+func fixture(_ name: String) throws -> PageText {
+    let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "html", subdirectory: "Fixtures"))
+    return PageText(data: try Data(contentsOf: url))
+}
+
+final class ParserTests: XCTestCase {
+
+    func testBoards() throws {
+        for name in ["en-boards", "de-boards"] {
+            let groups = Parsers.boards(try fixture(name))
+            XCTAssertEqual(groups, [
+                BoardGroup(name: "AMSAT", boards: []),
+                BoardGroup(name: "DX", boards: ["DXNEWS"]),
+                BoardGroup(name: "INFO", boards: ["BBS"]),
+            ], name)
+        }
+    }
+
+    func testCheck() throws {
+        for name in ["en-check", "de-check"] {
+            let list = Parsers.check(try fixture(name))
+            XCTAssertGreaterThanOrEqual(list.count, 4, name)
+            let first = list[0]
+            XCTAssertEqual(first.ref, MessageRef(board: "AMSAT", number: 2))
+            XCTAssertEqual(first.from, "DL1XYZ")
+            XCTAssertEqual(first.to, "AMSAT")
+            XCTAssertEqual(first.at, "WW")
+            XCTAssertEqual(first.size, "10")
+            XCTAssertEqual(first.lifetime, 60)
+            XCTAssertEqual(first.subject, "SO-50 Bahn")
+            XCTAssertEqual(first.date, Parsers.date("05.12.26"))
+        }
+    }
+
+    func testCheckDB0FFL() throws {
+        let list = Parsers.check(try fixture("db0ffl-check"))
+        XCTAssertEqual(list.count, 5)
+        XCTAssertEqual(list[0].ref, MessageRef(board: "WXCAM", number: 1))
+        XCTAssertEqual(list[0].size, "110k")
+        XCTAssertEqual(list[0].lifetime, 1)
+        XCTAssertTrue(list[0].hasAttachment)
+        XCTAssertEqual(list[1].ref, MessageRef(board: "NEWS", number: 3176))
+        XCTAssertEqual(list[1].from, "LU9DCE")
+        XCTAssertEqual(list[1].subject, "DX NEWS 05-DEC")
+        XCTAssertEqual(list[4].ref, MessageRef(board: "CHESS", number: 59))
+    }
+
+    func testBoardDirectory() throws {
+        for name in ["en-dir-amsat", "de-dir-amsat"] {
+            let list = Parsers.boardDirectory(try fixture(name))
+            XCTAssertEqual(list.count, 2, name)
+            XCTAssertEqual(list[0].ref, MessageRef(board: "AMSAT", number: 1))
+            XCTAssertEqual(list[0].from, "DB1ABC")
+            XCTAssertEqual(list[0].at, "DL")
+            XCTAssertEqual(list[0].lines, 1)
+            XCTAssertEqual(list[0].lifetime, 60)
+            XCTAssertEqual(list[0].subject, "ISS Ueberflug heute")
+        }
+        XCTAssertEqual(Parsers.boardDirectory(try fixture("en-dir-empty")), [])
+        XCTAssertEqual(Parsers.boardDirectory(try fixture("de-dir-empty")), [])
+    }
+
+    func testBoardDirectoryDB0FFL() throws {
+        let list = Parsers.boardDirectory(try fixture("db0ffl-dir-pota"))
+        XCTAssertEqual(list.count, 4)
+        XCTAssertEqual(list[3].ref, MessageRef(board: "POTA", number: 4))
+        XCTAssertEqual(list[3].from, "EA4RKC")
+        XCTAssertEqual(list[3].lines, 31)
+        XCTAssertEqual(list[3].lifetime, 59)
+        XCTAssertEqual(list[3].subject, "POTA Worldwide Weekend Acti")
+    }
+
+    func testMailbox() throws {
+        let list = Parsers.mailbox(try fixture("en-mailbox"), owner: "DB1ABC")
+        XCTAssertEqual(list.count, 4)
+        XCTAssertEqual(list[0].ref, MessageRef(board: "DB1ABC", number: 1))
+        XCTAssertEqual(list[0].isRead, true)
+        XCTAssertEqual(list[1].isRead, false)
+        XCTAssertEqual(list[1].from, "DL1XYZ")
+        XCTAssertEqual(list[1].time, "21:19")
+        XCTAssertEqual(list[1].subject, "Antwort von XYZ")
+        let de = Parsers.mailbox(try fixture("de-mailbox"), owner: "DL1XYZ")
+        XCTAssertEqual(de.first?.subject, "Test aus App äö")
+    }
+
+    func testReadBulletin() throws {
+        let ref = MessageRef(board: "DXNEWS", number: 1)
+        let m = try XCTUnwrap(Parsers.message(try fixture("en-read-dxnews"), ref: ref))
+        XCTAssertEqual(m.from, "DB1ABC")
+        XCTAssertEqual(m.to, "DXNEWS")
+        XCTAssertEqual(m.at, "EU")
+        XCTAssertEqual(m.time, "21:28z")
+        XCTAssertEqual(m.subject, "3Y0 aktiv")
+        XCTAssertEqual(m.bid, "5S0DB0TST009")
+        XCTAssertEqual(m.senderName, "Max")
+        XCTAssertEqual(m.lines, 3)
+        XCTAssertEqual(m.bytes, 66)
+        XCTAssertEqual(m.lifetime, 30)
+        XCTAssertEqual(m.body, "Bouvet QRV auf 20m CW.\n  Band   Mode   Zeit\n  20m    CW     1200z")
+        XCTAssertTrue(m.prefersMonospace)
+    }
+
+    func testReadEscapesAndCharsets() throws {
+        let test = try XCTUnwrap(Parsers.message(try fixture("en-read-latin1"), ref: MessageRef(board: "DB1ABC", number: 4)))
+        XCTAssertEqual(test.body, "Grüße aus München äöü")
+        let cp = try XCTUnwrap(Parsers.message(try fixture("en-read-cp437"), ref: MessageRef(board: "DB1ABC", number: 3)))
+        XCTAssertEqual(cp.body, "Grüße aus München, schöne Grüße äöü")
+        let utf = try XCTUnwrap(Parsers.message(try fixture("de-read-utf8"), ref: MessageRef(board: "DL1XYZ", number: 1)))
+        XCTAssertEqual(utf.subject, "Test aus App äö")
+        XCTAssertEqual(utf.body, "Zeile 1 mit Ümlaut\nZeile 2")
+    }
+
+    func testReadDB0FFL() throws {
+        let m = try XCTUnwrap(Parsers.message(try fixture("db0ffl-read-pota"), ref: MessageRef(board: "POTA", number: 1)))
+        XCTAssertEqual(m.from, "EA4RKC")
+        XCTAssertEqual(m.time, "09:33l")
+        XCTAssertEqual(m.bid, "70_EA4RKC")
+        XCTAssertEqual(m.subject, "POTA Worldwide Weekend Activations (22 Nov 2026) - EA4RKC")
+        let path = try XCTUnwrap(m.headers.first { $0.name == "Path" })
+        XCTAssertTrue(path.value.hasPrefix("DB0FFL<OE2XZR<"))
+        XCTAssertTrue(path.value.hasSuffix("F1OYP<EA4RKC"))
+        XCTAssertTrue(m.body.hasPrefix("===="))
+        XCTAssertTrue(m.body.hasSuffix("73 de EA4RKC / EA2NN - Casillas Radio Club (Caceres, Spain)"))
+        XCTAssertFalse(m.body.contains("Lese"))
+        XCTAssertTrue(m.prefersMonospace)
+    }
+
+    func testSendResult() throws {
+        let r = Parsers.sendResult(try fixture("en-sendok"))
+        XCTAssertTrue(r.stored)
+        XCTAssertEqual(r.number, 3)
+    }
+
+    func testEntitiesAndLinks() {
+        XCTAssertEqual(PageText.plain("<a href=\"/x\">DB1ABC</a> &gt; TEST &amp; &lt;b&gt; & mehr"), "DB1ABC > TEST & <b> & mehr")
+        XCTAssertEqual(PageText.commandWords(ofLink: "/cmd?cmd=READ+amsat+2"), ["READ", "amsat", "2"])
+    }
+}

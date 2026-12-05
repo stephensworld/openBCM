@@ -1,0 +1,5 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+// Signing team: put DEVELOPMENT_TEAM = <team ID> into Local.xcconfig (not checked in).
+#include? "Local.xcconfig"

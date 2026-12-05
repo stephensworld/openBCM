@@ -1,0 +1,205 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import OpenBCMKit
+import SwiftUI
+
+/// How the text of a message is set.
+enum TextFont: String, CaseIterable, Identifiable {
+    case automatic, proportional, monospaced
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .automatic: return "Automatisch"
+        case .proportional: return "Normal"
+        case .monospaced: return "Festbreite"
+        }
+    }
+}
+
+struct MessageView: View {
+    @Environment(AppModel.self) private var model
+    let ref: MessageRef
+
+    @State private var message: Message?
+    @State private var error: String?
+    @State private var loading = false
+    @AppStorage("textFont") private var textFont = TextFont.automatic
+    @AppStorage("textSize") private var textSize = 16.0
+    @AppStorage("wrapLines") private var wrapLines = true
+
+    var body: some View {
+        Group {
+            if let message {
+                content(message)
+            } else if let error {
+                ContentUnavailableView {
+                    Label("Nicht geladen", systemImage: "wifi.exclamationmark")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Erneut versuchen") { Task { await load(force: true) } }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                ProgressView("Nachricht wird geladen …")
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { toolbar }
+        .task { await load(force: false) }
+    }
+
+    private func load(force: Bool) async {
+        if !force, let cached = model.cachedMessage(ref) {
+            message = cached
+            return
+        }
+        loading = true
+        defer { loading = false }
+        do {
+            message = try await model.message(ref, force: force)
+            error = nil
+        } catch {
+            self.error = AppModel.describe(error)
+        }
+    }
+
+    // MARK: Content
+
+    private func content(_ m: Message) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(m.subject.isEmpty ? "(ohne Titel)" : m.subject)
+                    .font(.title2.bold())
+                    .textSelection(.enabled)
+
+                header(m)
+
+                Divider()
+
+                bodyText(m)
+
+                details(m)
+                    .padding(.top, 8)
+            }
+            .padding()
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable { await load(force: true) }
+    }
+
+    private func header(_ m: Message) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            CallsignAvatar(callsign: m.from, size: 52)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(m.from).font(.headline)
+                    if let name = m.senderName, !name.isEmpty {
+                        Text(name).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Text("an")
+                        .foregroundStyle(.secondary)
+                    BoardTag(name: m.to)
+                    if !m.at.isEmpty {
+                        Text("@\(m.at)").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                Text(ShortDate.long(m.date, time: m.time))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private func bodyText(_ m: Message) -> some View {
+        let mono = textFont == .monospaced || (textFont == .automatic && m.prefersMonospace)
+        let text = Text(m.body.isEmpty ? " " : m.body)
+            .font(.system(size: mono ? textSize * 0.9 : textSize, design: mono ? .monospaced : .default))
+            .lineSpacing(mono ? 1 : 3)
+            .textSelection(.enabled)
+        if mono && !wrapLines {
+            ScrollView(.horizontal) {
+                text.fixedSize(horizontal: true, vertical: false)
+            }
+        } else {
+            text.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func details(_ m: Message) -> some View {
+        DisclosureGroup("Technische Angaben") {
+            VStack(alignment: .leading, spacing: 8) {
+                detailRow("Nummer", "\(m.ref.board) \(m.ref.number)")
+                if let lines = m.lines, let bytes = m.bytes {
+                    detailRow("Umfang", "\(lines) Zeilen, \(bytes) Bytes")
+                }
+                if let lifetime = m.lifetime {
+                    detailRow("Lebensdauer", "\(lifetime) Tage")
+                }
+                ForEach(Array(m.headers.enumerated()), id: \.offset) { _, field in
+                    detailRow(field.name, field.value)
+                }
+                if !m.routing.isEmpty {
+                    detailRow("Weiterleitung", m.routing.joined(separator: "\n"))
+                }
+            }
+            .padding(.top, 8)
+        }
+        .font(.subheadline)
+        .tint(.secondary)
+    }
+
+    private func detailRow(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(.footnote, design: .monospaced))
+                .textSelection(.enabled)
+        }
+    }
+
+    // MARK: Toolbar
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if loading && message != nil {
+                ProgressView()
+            }
+            Menu {
+                Picker("Schrift", selection: $textFont) {
+                    ForEach(TextFont.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Zeilen umbrechen", isOn: $wrapLines)
+                ControlGroup {
+                    Button {
+                        textSize = max(11, textSize - 1)
+                    } label: {
+                        Label("Kleiner", systemImage: "textformat.size.smaller")
+                    }
+                    Button {
+                        textSize = min(30, textSize + 1)
+                    } label: {
+                        Label("Größer", systemImage: "textformat.size.larger")
+                    }
+                }
+            } label: {
+                Label("Darstellung", systemImage: "textformat.size")
+            }
+            if let message {
+                ShareLink(item: shareText(message), subject: Text(message.subject)) {
+                    Label("Teilen", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+    }
+
+    private func shareText(_ m: Message) -> String {
+        "\(m.from) > \(m.to) @ \(m.at)\n\(ShortDate.long(m.date, time: m.time))\n\(m.subject)\n\n\(m.body)"
+    }
+}

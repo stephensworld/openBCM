@@ -1,0 +1,242 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Address and login of one mailbox.
+public struct BoxAccount: Hashable, Codable, Sendable {
+    public var host: String
+    public var port: Int
+    public var callsign: String
+    public var password: String
+
+    public init(host: String, port: Int = 8080, callsign: String, password: String) {
+        self.host = host.trimmingCharacters(in: .whitespaces)
+        self.port = port
+        self.callsign = callsign.trimmingCharacters(in: .whitespaces).uppercased()
+        self.password = password
+    }
+}
+
+public enum BoxError: Error, Equatable, Sendable {
+    /// Wrong callsign or password (HTTP 401).
+    case unauthorized
+    /// The mailbox is switched to maintenance (HTTP 503).
+    case maintenance
+    /// Another HTTP status.
+    case http(Int)
+    /// The mailbox answered, but not with what was asked for; carries its words.
+    case unexpected(String)
+    /// The address is not a valid host.
+    case invalidAddress
+    /// A board name or callsign with characters the mailbox does not accept.
+    case invalidName(String)
+    /// No connection (offline, timeout, host unknown); carries the system's words.
+    case network(String)
+}
+
+/// One HTTP exchange; replaced by a fake in tests.
+public protocol BoxTransport: Sendable {
+    func send(_ request: URLRequest) async throws -> (Data, Int)
+}
+
+/// `URLSession` without cookies or cache: the mailbox gets the login with
+/// every request.
+public struct URLSessionTransport: BoxTransport {
+    private let session: URLSession
+
+    public init(timeout: TimeInterval = 30) {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout * 4
+        session = URLSession(configuration: config)
+    }
+
+    public func send(_ request: URLRequest) async throws -> (Data, Int) {
+        // Completion-handler form: the async `data(for:)` of the open-source
+        // Foundation can hang, this form works the same everywhere.
+        try await withCheckedThrowingContinuation { continuation in
+            let task = session.dataTask(with: request) { data, response, error in
+                if let error {
+                    continuation.resume(throwing: BoxError.network(error.localizedDescription))
+                } else {
+                    continuation.resume(returning: (data ?? Data(), (response as? HTTPURLResponse)?.statusCode ?? 0))
+                }
+            }
+            task.resume()
+        }
+    }
+}
+
+/// Access to one mailbox through its web interface.
+///
+/// Every call runs one mailbox command over `/cmd` and reads its terminal
+/// output. The `X-BCM-Client` header asks mailboxes with a modern web view
+/// for the plain text view; other mailboxes ignore it.
+public struct BoxClient: Sendable {
+    public let account: BoxAccount
+    private let transport: BoxTransport
+
+    /// The mailbox takes commands of at most 59 characters.
+    static let maxCommandLength = 59
+
+    public init(account: BoxAccount, transport: BoxTransport = URLSessionTransport()) {
+        self.account = account
+        self.transport = transport
+    }
+
+    // MARK: Commands
+
+    /// Checks address and login; returns the number of mails in the mailbox.
+    @discardableResult
+    public func verifyLogin() async throws -> Int {
+        try await mailbox().count
+    }
+
+    public func boards() async throws -> [BoardGroup] {
+        Parsers.boards(try await run("DIR BOARDS"))
+    }
+
+    /// The newest bulletins of all boards (`CHECK`), newest first.
+    public func check() async throws -> [MessageSummary] {
+        Parsers.check(try await run("CHECK"))
+    }
+
+    /// The newest `count` messages of a board, oldest first as the mailbox lists them.
+    public func list(board: String, newest count: Int = 100) async throws -> [MessageSummary] {
+        let name = try Self.checkedName(board)
+        return Parsers.boardDirectory(try await run("DIR \(name) -\(count)"))
+    }
+
+    /// The personal mailbox of the logged-in callsign.
+    public func mailbox() async throws -> [MessageSummary] {
+        Parsers.mailbox(try await run("DIR"), owner: account.callsign)
+    }
+
+    public func read(_ ref: MessageRef) async throws -> Message {
+        let name = try Self.checkedName(ref.board)
+        let page = try await run("READ \(name) \(ref.number)")
+        guard let message = Parsers.message(page, ref: ref) else {
+            throw BoxError.unexpected(page.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return message
+    }
+
+    public func erase(_ ref: MessageRef) async throws -> String {
+        let name = try Self.checkedName(ref.board)
+        return try await run("ERASE \(name) \(ref.number)").text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func send(_ message: OutgoingMessage) async throws -> SendResult {
+        // The mailbox looks each field up by its name in the whole form, so
+        // the free text goes last and cannot hide the fields before it.
+        let form: [(String, String)] = [
+            ("to", message.to.trimmingCharacters(in: .whitespaces)),
+            ("subj", message.subject),
+            ("life", message.lifetime.map(String.init) ?? ""),
+            ("text", Self.safeText(message.text)),
+        ]
+        var request = try makeRequest(path: "/sendok", query: [])
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Self.formEncode(form).data(using: .utf8)
+        let page = try await perform(request)
+        return Parsers.sendResult(page)
+    }
+
+    /// Any mailbox command, for the command line; returns the plain text.
+    public func command(_ command: String) async throws -> String {
+        try await run(command).text
+    }
+
+    // MARK: Plumbing
+
+    func run(_ command: String) async throws -> PageText {
+        guard command.count <= Self.maxCommandLength else {
+            throw BoxError.invalidName(command)
+        }
+        let request = try makeRequest(path: "/cmd", query: [("cmd", command)])
+        return try await perform(request)
+    }
+
+    func makeRequest(path: String, query: [(String, String)]) throws -> URLRequest {
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = account.host
+        components.port = account.port
+        components.path = path
+        if !query.isEmpty {
+            components.percentEncodedQuery = Self.formEncode(query)
+        }
+        guard !account.host.isEmpty, !account.host.contains("/"), let url = components.url else {
+            throw BoxError.invalidAddress
+        }
+        var request = URLRequest(url: url)
+        let login = Data("\(account.callsign):\(account.password)".utf8).base64EncodedString()
+        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        request.setValue("app", forHTTPHeaderField: "X-BCM-Client")
+        request.setValue("OpenBCM-App/1", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    private func perform(_ request: URLRequest) async throws -> PageText {
+        let (data, status) = try await transport.send(request)
+        switch status {
+        case 200: return PageText(data: data)
+        case 401: throw BoxError.unauthorized
+        case 503: throw BoxError.maintenance
+        default: throw BoxError.http(status)
+        }
+    }
+
+    /// A line of only `NNNN`, `/EX` or `***END` would end the text early on
+    /// the mailbox; such lines get a leading space.
+    static func safeText(_ text: String) -> String {
+        let enders: Set<String> = ["nnnn", "/ex", "***end", "/ab"]
+        return text.replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in
+                enders.contains(line.trimmingCharacters(in: .whitespaces).lowercased()) ? " " + line : String(line)
+            }
+            .joined(separator: "\n")
+    }
+
+    /// Board names and callsigns: letters, digits and `-`, as the mailbox allows.
+    static func checkedName(_ name: String) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespaces).uppercased()
+        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        guard !trimmed.isEmpty, trimmed.count <= 12, trimmed.allSatisfy({ allowed.contains($0) }) else {
+            throw BoxError.invalidName(name)
+        }
+        return trimmed
+    }
+
+    /// `application/x-www-form-urlencoded` the way the mailbox decodes it
+    /// (`+` for space, `%XX` for everything else that is not plain).
+    static func formEncode(_ pairs: [(String, String)]) -> String {
+        let plain = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._*".unicodeScalars)
+        func encode(_ s: String) -> String {
+            var out = ""
+            for byte in s.utf8 {
+                let scalar = Unicode.Scalar(byte)
+                if byte == 0x20 {
+                    out += "+"
+                } else if byte < 0x80, plain.contains(scalar) {
+                    out.unicodeScalars.append(scalar)
+                } else {
+                    out += String(format: "%%%02X", byte)
+                }
+            }
+            return out
+        }
+        return pairs.map { "\(encode($0.0))=\(encode($0.1))" }.joined(separator: "&")
+    }
+}

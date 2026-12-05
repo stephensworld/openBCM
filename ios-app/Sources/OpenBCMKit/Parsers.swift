@@ -1,0 +1,224 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+
+/// Parsers for the terminal output of the mailbox.
+///
+/// They go by the layout of a line, never by its words: the words follow
+/// the language the user chose on the mailbox. Lines that do not fit (list
+/// headings, "no messages" notes) are skipped.
+public enum Parsers {
+
+    // MARK: Board list (`DIR BOARDS`)
+
+    /// Each line holds a group, optionally followed by ` / ` and its sub-boards;
+    /// every name is a link `d+NAME+-50`.
+    public static func boards(_ page: PageText) -> [BoardGroup] {
+        var groups: [BoardGroup] = []
+        for line in page.lines {
+            let names = line.links.compactMap { link -> String? in
+                guard let words = PageText.commandWords(ofLink: link), words.count >= 2,
+                      words[0].uppercased().hasPrefix("D") else { return nil }
+                return words[1].uppercased()
+            }
+            guard !names.isEmpty else { continue }
+            let continues = line.text.trimmingCharacters(in: .whitespaces).hasPrefix("/")
+            if continues, var last = groups.popLast() {
+                last.boards.append(contentsOf: names)
+                groups.append(last)
+            } else {
+                groups.append(BoardGroup(name: names[0], boards: Array(names.dropFirst())))
+            }
+        }
+        return groups
+    }
+
+    // MARK: Check (`CHECK`)
+
+    // `     1 DL1XYZ > AMSAT.........2 05.12.26 WW        10  60 SO-50 Bahn`
+    private static let checkLine = Pattern(
+        #"^\s*(\d+)\s+(\S+)\s+>\s+([^\s.]+)\.*(\d+)\s+(\d\d\.\d\d\.\d\d)\s+(?:(\S+)\s+)?(\d+[kKmM]?)\s+(\d+) (.*)$"#)
+
+    public static func check(_ page: PageText) -> [MessageSummary] {
+        page.lines.compactMap { line in
+            guard let m = checkLine.match(line.text) else { return nil }
+            let board = PageText.readRef(in: line)?.board ?? m[3]
+            let number = PageText.readRef(in: line)?.number ?? Int(m[4]) ?? 0
+            return MessageSummary(
+                ref: MessageRef(board: board, number: number),
+                from: m[2].uppercased(), to: board.uppercased(), at: m[6],
+                date: date(m[5]), subject: m[9].trimmingCharacters(in: .whitespaces),
+                size: m[7], lifetime: Int(m[8]))
+        }
+    }
+
+    // MARK: Board directory (`DIR <board>`)
+
+    // `   1  DB1ABC > AMSAT    05.12.26    1 #60  @DL     ISS Ueberflug heute`
+    private static let boardLine = Pattern(
+        #"^\s*(\d+)(\S?)\s+(\S+)\s+>\s+(\S+)\s+(\d\d\.\d\d\.\d\d)\s+(\d+)\s+#(\d+)\s+@(\S*)\s?(.*)$"#)
+
+    public static func boardDirectory(_ page: PageText) -> [MessageSummary] {
+        page.lines.compactMap { line in
+            guard let m = boardLine.match(line.text) else { return nil }
+            let ref = PageText.readRef(in: line) ?? MessageRef(board: m[4], number: Int(m[1]) ?? 0)
+            return MessageSummary(
+                ref: ref, from: m[3].uppercased(), to: m[4].uppercased(), at: m[8],
+                date: date(m[5]), subject: m[9].trimmingCharacters(in: .whitespaces),
+                lines: Int(m[6]), lifetime: Int(m[7]))
+        }
+    }
+
+    // MARK: Personal mailbox (`DIR`)
+
+    // `   2) DL1XYZ 05.12.26 21:19    1 #999 @DB0TST Antwort von XYZ`
+    private static let mailLine = Pattern(
+        #"^\s*(\d+)(\S)\s*(\S+)\s+(\d\d\.\d\d\.\d\d)\s+(\d\d:\d\d)\s+(\d+)\s+#(\d+)\s+@(\S*)\s?(.*)$"#)
+
+    /// - Parameter owner: callsign of the mailbox, used where a line has no link.
+    public static func mailbox(_ page: PageText, owner: String) -> [MessageSummary] {
+        page.lines.compactMap { line in
+            guard let m = mailLine.match(line.text) else { return nil }
+            let ref = PageText.readRef(in: line) ?? MessageRef(board: owner, number: Int(m[1]) ?? 0)
+            return MessageSummary(
+                ref: ref, from: m[3].uppercased(), to: owner.uppercased(), at: m[8],
+                date: date(m[4]), time: m[5], subject: m[9].trimmingCharacters(in: .whitespaces),
+                lines: Int(m[6]), lifetime: Int(m[7]),
+                // `)` marks an unread mail; `R` read, other letters (forwarded,
+                // held) are read as well.
+                isRead: m[2] != ")")
+        }
+    }
+
+    // MARK: Message (`READ <board> <number>`)
+
+    // `DB1ABC > TEST     05.12.26 21:18z 2 Lines 74 Bytes #999 (0) @ ALL`
+    private static let firstLine = Pattern(
+        #"^(\S+)\s+>\s+(\S+)\s+(\d\d\.\d\d\.\d\d)\s+(\d\d:\d\d[A-Za-z]?)\s*(.*)$"#)
+    private static let countPair = Pattern(#"^(\d+)\s+\S+\s+(\d+)\s+\S+"#)
+    private static let lifetimeTag = Pattern(#"#(\d+)"#)
+    private static let atTag = Pattern(#"@\s*(\S+)"#)
+    private static let headerLine = Pattern(#"^([A-Za-z][A-Za-z0-9-]*)\s*:\s?(.*)$"#)
+    private static let routingLine = Pattern(#"^R:\d{6}/\d{4}"#)
+
+    public static func message(_ page: PageText, ref: MessageRef) -> Message? {
+        // The box ends a message with its own navigation (`<BR><HR ...` or
+        // `<BR><a href=...`); text of the message never starts with a raw tag.
+        var lines = page.lines
+        if let end = lines.firstIndex(where: { $0.raw.uppercased().hasPrefix("<BR>") }) {
+            lines = Array(lines[..<end])
+        }
+        guard let startIndex = lines.firstIndex(where: { firstLine.match($0.text) != nil }),
+              let first = firstLine.match(lines[startIndex].text) else { return nil }
+
+        let rest = first[5]
+        let counts = countPair.match(rest)
+        var headers: [HeaderField] = []
+        var index = startIndex + 1
+        while index < lines.count {
+            let text = lines[index].text
+            if text.trimmingCharacters(in: .whitespaces).isEmpty { index += 1; break }
+            if let first = text.first, first == " " || first == "\t", !headers.isEmpty {
+                headers[headers.count - 1].value += " " + text.trimmingCharacters(in: .whitespaces)
+            } else if let h = headerLine.match(text) {
+                headers.append(HeaderField(name: h[1], value: h[2].trimmingCharacters(in: .whitespaces)))
+            } else {
+                break  // no header block: the text starts here
+            }
+            index += 1
+        }
+
+        // The mailbox stores lines with a trailing blank; trailing blanks carry nothing.
+        var bodyLines = lines[index...].map { line -> String in
+            var text = line.text
+            while let last = text.last, last == " " || last == "\t" { text.removeLast() }
+            return text
+        }
+        var routing: [String] = []
+        while let line = bodyLines.first, routingLine.match(line) != nil {
+            routing.append(line)
+            bodyLines.removeFirst()
+        }
+        while let last = bodyLines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
+            bodyLines.removeLast()
+        }
+        while let firstLine = bodyLines.first, firstLine.trimmingCharacters(in: .whitespaces).isEmpty {
+            bodyLines.removeFirst()
+        }
+
+        func header(_ names: String...) -> String? {
+            headers.first { h in names.contains { $0.caseInsensitiveCompare(h.name) == .orderedSame } }?.value
+        }
+        var senderName: String?
+        if let from = header("From"), let open = from.lastIndex(of: "("), from.hasSuffix(")") {
+            senderName = String(from[from.index(after: open)..<from.index(before: from.endIndex)])
+        }
+        return Message(
+            ref: ref, from: first[1].uppercased(), to: first[2].uppercased(),
+            at: atTag.match(rest)?[1] ?? "",
+            date: date(first[3]), time: first[4],
+            subject: header("Subj", "Subject") ?? "",
+            bid: header("BID", "MID"), senderName: senderName,
+            lines: counts.flatMap { Int($0[1]) }, bytes: counts.flatMap { Int($0[2]) },
+            lifetime: lifetimeTag.match(rest).flatMap { Int($0[1]) },
+            headers: headers, routing: routing,
+            body: bodyLines.joined(separator: "\n"))
+    }
+
+    // MARK: Send (`/sendok`)
+
+    // `1 lines stored for DL1XYZ @ DB0TST (3)` in every language: a count
+    // first, the new number in parentheses last.
+    private static let storedLine = Pattern(#"^\s*\d+\s.*\((\d+)\)\s*$"#)
+
+    public static func sendResult(_ page: PageText) -> SendResult {
+        let text = page.lines.map(\.text).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        for line in text.reversed() {
+            if let m = storedLine.match(line) {
+                return SendResult(number: Int(m[1]), stored: true, text: text.joined(separator: "\n"))
+            }
+        }
+        return SendResult(number: nil, stored: false, text: text.joined(separator: "\n"))
+    }
+
+    // MARK: Helpers
+
+    /// `05.12.26` as midnight UTC of that day.
+    static func date(_ s: String) -> Date? {
+        let parts = s.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var c = DateComponents()
+        c.day = parts[0]
+        c.month = parts[1]
+        c.year = parts[2] < 80 ? 2000 + parts[2] : 1900 + parts[2]
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal.date(from: c)
+    }
+}
+
+/// Small wrapper around `NSRegularExpression` returning capture groups as strings.
+struct Pattern: @unchecked Sendable {
+    private let regex: NSRegularExpression
+
+    init(_ pattern: String) {
+        regex = try! NSRegularExpression(pattern: pattern)
+    }
+
+    struct Match {
+        fileprivate let groups: [String]
+        subscript(i: Int) -> String { i < groups.count ? groups[i] : "" }
+    }
+
+    func match(_ s: String) -> Match? {
+        let ns = s as NSString
+        guard let m = regex.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        var groups: [String] = []
+        for i in 0..<m.numberOfRanges {
+            let r = m.range(at: i)
+            groups.append(r.location == NSNotFound ? "" : ns.substring(with: r))
+        }
+        return Match(groups: groups)
+    }
+}

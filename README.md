@@ -8,6 +8,11 @@ Details, Einstellungen und Screenshots: doc/modern-web/README.md
 This fork adds a modern, mobile friendly web surface to the built-in HTTP
 interface; the classic surfaces are kept. See doc/modern-web/README.md
 
+Im Ordner ios-app/ liegt eine eigenstaendige App fuer iPhone und iPad, die
+OpenBCM-Mailboxen ueber die Web-Schnittstelle liest. Sie enthaelt keinen
+Mailbox-Code und steht unter der Apache-Lizenz 2.0 (ios-app/LICENSE); fuer
+den Mailbox-Code gilt weiterhin die GNU GPL.
+
 openBCM <= 2.x (1.xx)
 ======================
 

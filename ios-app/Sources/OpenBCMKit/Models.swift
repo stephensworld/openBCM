@@ -1,0 +1,170 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+
+/// Where a message is stored: a bulletin board or the personal mailbox of a
+/// callsign. The mailbox uses the callsign as its "board" name, exactly as
+/// the mailbox does in its `READ` command.
+public struct MessageRef: Hashable, Codable, Sendable {
+    public var board: String
+    public var number: Int
+
+    public init(board: String, number: Int) {
+        self.board = board.uppercased()
+        self.number = number
+    }
+}
+
+/// One line of a list (check, board directory, mailbox).
+public struct MessageSummary: Hashable, Codable, Sendable, Identifiable {
+    public var ref: MessageRef
+    /// Sender callsign.
+    public var from: String
+    /// Recipient: board name for bulletins, callsign for personal mail.
+    public var to: String
+    /// Distribution (`@WW`, `@DL`) of bulletins, home mailbox of personal mail.
+    public var at: String
+    /// Day the message was stored (local midnight of the mailbox day, UTC based).
+    public var date: Date?
+    /// Time of day as shown by the mailbox (`21:18`), only in mailbox lists.
+    public var time: String?
+    public var subject: String
+    /// Size as shown by the mailbox (`74`, `110k`).
+    public var size: String?
+    public var lines: Int?
+    /// Lifetime in days.
+    public var lifetime: Int?
+    /// False for unread personal mail; nil where the mailbox does not say.
+    public var isRead: Bool?
+
+    public var id: MessageRef { ref }
+
+    /// The message carries a binary attachment (`(BIN)` or `(7+)` title prefix).
+    public var hasAttachment: Bool {
+        subject.hasPrefix("(BIN)") || subject.hasPrefix("(7+)")
+    }
+
+    public init(ref: MessageRef, from: String, to: String, at: String = "",
+                date: Date? = nil, time: String? = nil, subject: String,
+                size: String? = nil, lines: Int? = nil, lifetime: Int? = nil,
+                isRead: Bool? = nil) {
+        self.ref = ref
+        self.from = from
+        self.to = to
+        self.at = at
+        self.date = date
+        self.time = time
+        self.subject = subject
+        self.size = size
+        self.lines = lines
+        self.lifetime = lifetime
+        self.isRead = isRead
+    }
+}
+
+/// A board group of the mailbox (`DX`) with its sub-boards (`DXNEWS`). A
+/// group without sub-boards is a board of its own.
+public struct BoardGroup: Hashable, Codable, Sendable, Identifiable {
+    public var name: String
+    public var boards: [String]
+
+    public var id: String { name }
+
+    public init(name: String, boards: [String]) {
+        self.name = name
+        self.boards = boards
+    }
+}
+
+/// A message as read from the mailbox.
+public struct Message: Hashable, Codable, Sendable {
+    public var ref: MessageRef
+    public var from: String
+    public var to: String
+    public var at: String
+    public var date: Date?
+    /// Time as shown, with the mailbox's zone letter (`21:18z`, `09:33l`).
+    public var time: String?
+    public var subject: String
+    /// BID of a bulletin or MID of a personal mail; stable across renumbering.
+    public var bid: String?
+    /// Name from the `From:` header (`DB1ABC @ DB0TST.#BAY.DEU.EU (Max)`).
+    public var senderName: String?
+    public var lines: Int?
+    public var bytes: Int?
+    public var lifetime: Int?
+    /// All header fields in mailbox order, continuation lines joined.
+    public var headers: [HeaderField]
+    /// Forwarding lines (`R:261205/2118z @:DB0TST...`) at the start of the text.
+    public var routing: [String]
+    public var body: String
+
+    public init(ref: MessageRef, from: String, to: String, at: String, date: Date?,
+                time: String?, subject: String, bid: String?, senderName: String?,
+                lines: Int?, bytes: Int?, lifetime: Int?, headers: [HeaderField],
+                routing: [String], body: String) {
+        self.ref = ref
+        self.from = from
+        self.to = to
+        self.at = at
+        self.date = date
+        self.time = time
+        self.subject = subject
+        self.bid = bid
+        self.senderName = senderName
+        self.lines = lines
+        self.bytes = bytes
+        self.lifetime = lifetime
+        self.headers = headers
+        self.routing = routing
+        self.body = body
+    }
+
+    /// True if the text looks like a table or drawing that needs a fixed-width font.
+    public var prefersMonospace: Bool {
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: true)
+        guard !lines.isEmpty else { return false }
+        let aligned = lines.filter { line in
+            line.contains("   ") || line.contains("---") || line.contains("===")
+                || line.contains("|") || line.contains("+--")
+        }
+        return Double(aligned.count) / Double(lines.count) >= 0.25
+    }
+}
+
+public struct HeaderField: Hashable, Codable, Sendable {
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+/// A message to send.
+public struct OutgoingMessage: Hashable, Codable, Sendable {
+    /// Callsign (`DL1XYZ`, `DL1XYZ @ DB0ABC`) or board with distribution (`AMSAT @ DL`).
+    public var to: String
+    public var subject: String
+    public var text: String
+    /// Lifetime in days for bulletins, nil for the mailbox default.
+    public var lifetime: Int?
+
+    public init(to: String, subject: String, text: String, lifetime: Int? = nil) {
+        self.to = to
+        self.subject = subject
+        self.text = text
+        self.lifetime = lifetime
+    }
+}
+
+/// What the mailbox answered to a sent message.
+public struct SendResult: Hashable, Sendable {
+    /// Number of the stored message, if the mailbox reported one.
+    public var number: Int?
+    public var stored: Bool
+    /// The mailbox's own words, for display.
+    public var text: String
+}

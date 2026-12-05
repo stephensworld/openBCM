@@ -1,0 +1,107 @@
+// Copyright 2026 Stephan Eichmeier (DL4STE)
+// SPDX-License-Identifier: Apache-2.0
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import OpenBCMKit
+
+private final class FakeTransport: BoxTransport, @unchecked Sendable {
+    var requests: [URLRequest] = []
+    var answer: (Data, Int)
+
+    init(fixture name: String? = nil, status: Int = 200) throws {
+        if let name {
+            let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "html", subdirectory: "Fixtures"))
+            answer = (try Data(contentsOf: url), status)
+        } else {
+            answer = (Data(), status)
+        }
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        requests.append(request)
+        return answer
+    }
+}
+
+final class ClientTests: XCTestCase {
+    private let account = BoxAccount(host: "db0tst.example", port: 8080, callsign: "db1abc", password: "geheim")
+
+    func testRequestCarriesLoginAndTextViewHeader() async throws {
+        let fake = try FakeTransport(fixture: "en-dir-amsat")
+        let client = BoxClient(account: account, transport: fake)
+        let list = try await client.list(board: "amsat", newest: 50)
+        XCTAssertEqual(list.count, 2)
+        let request = try XCTUnwrap(fake.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "http://db0tst.example:8080/cmd?cmd=DIR+AMSAT+-50")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"),
+                       "Basic " + Data("DB1ABC:geheim".utf8).base64EncodedString())
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-BCM-Client"), "app")
+    }
+
+    func testUnauthorized() async throws {
+        let client = BoxClient(account: account, transport: try FakeTransport(fixture: "en-401", status: 401))
+        do {
+            _ = try await client.mailbox()
+            XCTFail("expected an error")
+        } catch let error as BoxError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+    }
+
+    func testRejectsOddBoardNames() async throws {
+        let client = BoxClient(account: account, transport: try FakeTransport())
+        do {
+            _ = try await client.list(board: "AMSAT; ERASE")
+            XCTFail("expected an error")
+        } catch let error as BoxError {
+            XCTAssertEqual(error, .invalidName("AMSAT; ERASE"))
+        }
+    }
+
+    func testSendForm() async throws {
+        let fake = try FakeTransport(fixture: "en-sendok")
+        let client = BoxClient(account: account, transport: fake)
+        let result = try await client.send(OutgoingMessage(to: "DL1XYZ", subject: "Grüße & mehr",
+                                                           text: "Hallo\nnnnn\nEnde", lifetime: nil))
+        XCTAssertEqual(result.number, 3)
+        let request = try XCTUnwrap(fake.requests.first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.path, "/sendok")
+        let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+        XCTAssertEqual(body, "to=DL1XYZ&subj=Gr%C3%BC%C3%9Fe+%26+mehr&life=&text=Hallo%0A+nnnn%0AEnde")
+    }
+
+    /// Runs against a real mailbox when `OPENBCM_TEST_HOST` is set
+    /// (`host:port:CALL:password`), for example a local test box. Only on
+    /// Apple platforms: `URLSession` of the open-source Foundation does not
+    /// finish requests from async tests.
+    func testLiveMailbox() async throws {
+        #if os(Linux)
+        try XCTSkipIf(true, "live test runs on macOS")
+        #endif
+        guard let spec = ProcessInfo.processInfo.environment["OPENBCM_TEST_HOST"] else {
+            throw XCTSkip("OPENBCM_TEST_HOST not set")
+        }
+        let parts = spec.split(separator: ":").map(String.init)
+        let client = BoxClient(account: BoxAccount(host: parts[0], port: Int(parts[1]) ?? 8080,
+                                                   callsign: parts[2], password: parts[3]))
+        let boards = try await client.boards()
+        XCTAssertFalse(boards.isEmpty)
+        let check = try await client.check()
+        XCTAssertFalse(check.isEmpty)
+        let message = try await client.read(check[0].ref)
+        XCTAssertEqual(message.subject.isEmpty, false)
+        let wrong = BoxClient(account: BoxAccount(host: parts[0], port: Int(parts[1]) ?? 8080,
+                                                  callsign: parts[2], password: "falsch"))
+        do {
+            try await wrong.verifyLogin()
+            XCTFail("expected an error")
+        } catch let error as BoxError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+    }
+}
