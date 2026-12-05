@@ -1522,7 +1522,6 @@ void httpd::put_homepage (char *cmd)
 #endif
     html_putf("<tr><td><a href=\"logout\">&nbsp;%s</a></td></tr>", ms(m_http_removecookie));
     html_putf("</table>");
-    put_design_links("", 1);   // Wahl der Ansicht als eigener Menueblock
     html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
     html_putf("<tr><td class=\"rubrik\"><b>&nbsp;%s</b></td></tr>", ms(m_http_mail));
 #ifdef _GUEST
@@ -1563,6 +1562,7 @@ void httpd::put_homepage (char *cmd)
     html_putf("<tr><td><a href=\"cmd?cmd=u\">&nbsp;%s</a></td></tr>", ms(m_http_u));
     html_putf("<tr><td><a href=\"cmd?cmd=v\">&nbsp;%s</a></td></tr>", ms(m_http_ver));
     html_putf("</table>");
+    put_design_links("", 1);   // Wahl der Ansicht als eigener Menueblock
     html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
     html_putf("<tr><td class=\"rubrik\"><b>&nbsp;%s</b></td></tr>", ms(m_http_help));
     html_putf("<tr><td><a href=\"cmd?cmd=h+index\">&nbsp;%s</a></td></tr>", ms(m_http_helpindex));
