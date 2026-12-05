@@ -141,7 +141,7 @@ private:
   void put_modern_loginform (void);
   void put_modern_legal_links (void);
   void pick_surface (void);
-  void put_design_links (const char *target);
+  void put_design_links (const char *target, int rows = 0);
   void put_login_redirect (void);
   void read_content (void);
 //  void postmsg (char *in, char *out, int outlen);
@@ -907,7 +907,7 @@ void httpd::pick_surface (void)
 
 /*---------------------------------------------------------------------------*/
 
-void httpd::put_design_links (const char *target)
+void httpd::put_design_links (const char *target, int rows)
 //*************************************************************************
 //
 // Auswahl der Ansicht (steht in jeder Ansicht). Gaeste teilen sich ein
@@ -928,6 +928,23 @@ void httpd::put_design_links (const char *target)
             || stristr(u->sprache, "BW"));
 
   if (is_guest() && ! m.httpcookie) return;
+  if (rows)
+  { // als Block im Menue der klassischen Ansicht
+    html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
+    html_putf("<tr><td class=\"rubrik\"><b>&nbsp;%s</b></td></tr>",
+              de ? "Ansicht" : "View");
+    for (i = 0; tab[i].n; i++)
+    {
+      if (httpsurface == tab[i].n - 1)
+        html_putf("<tr><td><b>&nbsp;%s &#10003;</b></td></tr>",
+                  de ? tab[i].de : tab[i].en);
+      else
+        html_putf("<tr><td><a href=\"/design?s=%d\">&nbsp;%s</a></td></tr>",
+                  tab[i].n, de ? tab[i].de : tab[i].en);
+    }
+    html_putf("</table>");
+    return;
+  }
   html_putf("<span class=\"design\">%s ", de ? "Ansicht:" : "View:");
   for (i = 0; tab[i].n; i++)
   {
@@ -1467,11 +1484,7 @@ void httpd::put_homepage (char *cmd)
     html_putf("<A NAME=\"start\"></A>");
     html_putf("<table bgcolor=\"#000000\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" width=\"100%%\">");
     html_putf("<tr><td width=\"100%%\"><table cellspacing=\"1\" cellpadding=\"0\" border=\"0\" width=\"100%%\">");
-    html_putf("<tr><td align=\"right\" width=\"100%%\" colspan=\"3\" bgcolor=\"#646B84\" class=\"leiste\">");
-    // Wahl der Ansicht gut sichtbar oben in der Leiste
-    html_putf("<span style=\"float:left;font-size:11pt;font-weight:bold\">&nbsp;");
-    put_design_links(" style=\"color:#ffffff\"");
-    html_putf("</span>" LOGINSIGN "</td></tr>");
+    html_putf("<tr><td align=\"right\" width=\"100%%\" colspan=\"3\" bgcolor=\"#646B84\" class=\"leiste\">" LOGINSIGN "</td></tr>");
     html_putf("<tr><td bgcolor=\"#ffffff\" valign=\"top\" width=\"140\" rowspan=\"3\">");
     html_putf("<table border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"140\">");
     logofile = s_fopen("http/logo.gif", "srt");
@@ -1509,6 +1522,7 @@ void httpd::put_homepage (char *cmd)
 #endif
     html_putf("<tr><td><a href=\"logout\">&nbsp;%s</a></td></tr>", ms(m_http_removecookie));
     html_putf("</table>");
+    put_design_links("", 1);   // Wahl der Ansicht als eigener Menueblock
     html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
     html_putf("<tr><td class=\"rubrik\"><b>&nbsp;%s</b></td></tr>", ms(m_http_mail));
 #ifdef _GUEST
