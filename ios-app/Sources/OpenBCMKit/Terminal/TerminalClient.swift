@@ -76,6 +76,11 @@ public final class TerminalClient: MailboxService {
     /// The logged-in callsign (owner of the personal mailbox).
     public let callsign: String
     public let session: TerminalSession
+    /// Record of the link, for the connection log in the app.
+    public var log: LinkLog? { session.log }
+
+    /// Over radio every line costs time: lists are kept this short.
+    public static let listLimit = 40
 
     public init(callsign: String, session: TerminalSession) {
         self.callsign = callsign.trimmingCharacters(in: .whitespaces).uppercased()
@@ -84,7 +89,8 @@ public final class TerminalClient: MailboxService {
 
     /// A client for an AX.25 link over AXUDP. Callsigns are checked here;
     /// the link is opened with the first request.
-    public static func axudp(_ settings: AXUDPSettings, password: String? = nil) throws -> TerminalClient {
+    public static func axudp(_ settings: AXUDPSettings, password: String? = nil,
+                             log: LinkLog? = nil) throws -> TerminalClient {
         let (local, remote, path) = try settings.linkAddresses()
         let host = settings.host.trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty, !host.contains(" "), (1...65535).contains(settings.port),
@@ -97,9 +103,11 @@ public final class TerminalClient: MailboxService {
             promptSuffix: settings.promptSuffix.trimmingCharacters(in: .whitespaces),
             // Digipeaters make answers slow; give them time.
             loginTimeout: 60 + 30 * Double(path.count), responseTimeout: 90 + 30 * Double(path.count))
-        let session = TerminalSession(configuration: configuration) {
+        let session = TerminalSession(configuration: configuration, log: log) {
             #if canImport(Darwin)
-            return AX25Stream(configuration: link, channel: AXUDPChannel(host: host, port: port, localPort: localPort))
+            let stream = AX25Stream(configuration: link, channel: AXUDPChannel(host: host, port: port, localPort: localPort))
+            stream.log = log
+            return stream
             #else
             _ = (link, port, localPort)
             throw BoxError.cannotConnect("AXUDP ist auf diesem System nicht verfügbar.")
@@ -125,12 +133,14 @@ public final class TerminalClient: MailboxService {
     }
 
     public func check() async throws -> [MessageSummary] {
-        Parsers.check(try await run("CHECK"))
+        // A plain CHECK lists everything since the last one, which can be
+        // hundreds of lines, and moves the user's CHECK mark.
+        Parsers.check(try await run("CHECK -\(Self.listLimit)"))
     }
 
     public func list(board: String, newest count: Int) async throws -> [MessageSummary] {
         let name = try BoxClient.checkedName(board)
-        return Parsers.boardDirectory(try await run("DIR \(name) -\(count)"))
+        return Parsers.boardDirectory(try await run("DIR \(name) -\(min(count, Self.listLimit))"))
     }
 
     public func mailbox() async throws -> [MessageSummary] {
@@ -200,7 +210,19 @@ public final class TerminalClient: MailboxService {
 
     func run(_ command: String) async throws -> PageText {
         guard !command.contains("\r"), !command.contains("\n") else { throw BoxError.invalidName(command) }
-        let reply = try await session.perform(.command(command, binary: false))
+        let reply: TerminalReply
+        do {
+            reply = try await session.perform(.command(command, binary: false))
+        } catch let error as BoxError where Self.isLinkLoss(error) {
+            // Reading commands change nothing: once more on a new link.
+            log?.note("Neuer Versuch nach Abbruch: \(command)")
+            reply = try await session.perform(.command(command, binary: false))
+        }
         return PageText(terminal: reply.text)
+    }
+
+    static func isLinkLoss(_ error: BoxError) -> Bool {
+        if case .link(let code, _) = error { return code == -1005 }
+        return false
     }
 }

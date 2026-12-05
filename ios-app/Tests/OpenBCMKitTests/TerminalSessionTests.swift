@@ -26,8 +26,8 @@ final class ScriptedMailbox: @unchecked Sendable {
         let header = try XCTUnwrap(wxcam.range(of: Data("webcam.jpg\r\n".utf8)))
         answers = [
             "DIR BOARDS": try t("term-dir-boards"),
-            "CHECK": try t("term-check"),
-            "DIR AMSAT -100": try t("term-dir-amsat"),
+            "CHECK -40": try t("term-check"),
+            "DIR AMSAT -40": try t("term-dir-amsat"),
             "DIR DL4STE": try t("term-dir-mailbox"),
             "READ -X AMSAT 1": try t("term-read-amsat"),
             "READ -X WXCAM 1": try t("term-read-x-wxcam"),
@@ -46,7 +46,7 @@ final class ScriptedMailbox: @unchecked Sendable {
         lock.withLock { log.append(line) }
         if let answer = answers[line] { return answer }
         if line.hasPrefix("SEND") || line.hasPrefix("READ") || line.hasPrefix("DIR") || line.hasPrefix("ERASE")
-            || line == "CHECK" {
+            || line == "CHECK -40" {
             return Data("\rUnknown\rHelp Dir Read Erase Check REPly Send Alter Quit\r(DB1ABC)-->".utf8)
         }
         return nil  // subject and text lines
@@ -197,7 +197,7 @@ final class TerminalSessionTests: XCTestCase {
         XCTAssertEqual(b.count, 4)
         XCTAssertEqual(c.count, 6)
         XCTAssertEqual(a.count, 2)
-        XCTAssertEqual(Set(factory.mailbox.received), ["DIR BOARDS", "CHECK", "DIR AMSAT -100"])
+        XCTAssertEqual(Set(factory.mailbox.received), ["DIR BOARDS", "CHECK -40", "DIR AMSAT -40"])
         XCTAssertEqual(factory.count, 1)
     }
 

@@ -206,6 +206,18 @@ struct BoxEditorView: View {
         } footer: {
             Text("Über Funk fragt die Mailbox meist kein Passwort. Hast du dort eines gesetzt (A PW), beantwortet die App die Zahlenabfrage damit; das Passwort selbst wird nie gesendet. „Prompt endet auf“ ist das Ende der Eingabeaufforderung der Mailbox, bei OpenBCM „-->“; nur ändern, wenn deine Mailbox es anders anzeigt.")
         }
+
+        if let id = profile?.id {
+            Section {
+                NavigationLink {
+                    LinkLogView(log: model.linkLog(for: id))
+                } label: {
+                    Label("Verbindungsprotokoll", systemImage: "list.bullet.rectangle")
+                }
+            } footer: {
+                Text("Zeigt, was seit dem Start der App über die Verbindung lief, mit Uhrzeit. Hilft, wenn etwas lange dauert oder abbricht.")
+            }
+        }
     }
 
     @ViewBuilder private var testBadge: some View {

@@ -170,6 +170,15 @@ final class AppModel {
     private var isSendingQueue = false
     /// Open terminal links (AXUDP), one per mailbox, with what they were made from.
     @ObservationIgnored private var terminals: [UUID: (key: TerminalKey, client: TerminalClient)] = [:]
+    /// Connection log of each AXUDP mailbox, kept while the app runs.
+    @ObservationIgnored private var linkLogs: [UUID: LinkLog] = [:]
+
+    func linkLog(for id: UUID) -> LinkLog {
+        if let log = linkLogs[id] { return log }
+        let log = LinkLog()
+        linkLogs[id] = log
+        return log
+    }
 
     private struct TerminalKey: Equatable {
         var settings: AXUDPSettings
@@ -271,7 +280,7 @@ final class AppModel {
             }
             let client: TerminalClient
             do {
-                client = try TerminalClient.axudp(key.settings, password: key.password)
+                client = try TerminalClient.axudp(key.settings, password: key.password, log: linkLog(for: profile.id))
             } catch let error as BoxError {
                 return UnavailableMailbox(error: error)
             } catch {

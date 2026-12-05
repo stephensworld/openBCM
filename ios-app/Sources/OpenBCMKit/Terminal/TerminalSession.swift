@@ -26,10 +26,13 @@ public actor TerminalSession {
     private var busy = false
     private var queue: [CheckedContinuation<Void, Never>] = []
     private var lastUse = Date()
+    /// Records the text both ways, if set.
+    public nonisolated let log: LinkLog?
 
     public init(configuration: TerminalConfiguration, idleTimeout: TimeInterval = 120,
-                tickInterval: TimeInterval = 0.1,
+                tickInterval: TimeInterval = 0.1, log: LinkLog? = nil,
                 makeStream: @escaping @Sendable () throws -> ByteStream) {
+        self.log = log
         self.configuration = configuration
         self.idleTimeout = idleTimeout
         self.tickInterval = tickInterval
@@ -66,6 +69,7 @@ public actor TerminalSession {
     // MARK: Link
 
     private func connect() async throws {
+        log?.note("Verbinde …")
         let stream = try makeStream()
         generation += 1
         let current = generation
@@ -107,8 +111,10 @@ public actor TerminalSession {
         guard current == generation else { return }
         switch event {
         case let .data(data):
+            log?.text("<<", data)
             apply(core.handle(.received(data, now: Date())))
         case let .closed(error):
+            log?.note("Verbindung zu Ende: \(error.map { "\($0)" } ?? "normal")")
             stream = nil
             stopTasks()
             apply(core.handle(.linkDown(error)))
@@ -133,12 +139,14 @@ public actor TerminalSession {
         for effect in effects {
             switch effect {
             case let .send(data):
+                log?.text(">>", data)
                 stream?.send(data)
             case .ready:
                 resume(.success(nil))
             case let .finished(reply):
                 resume(.success(reply))
             case let .failed(error):
+                log?.note("Fehler: \(error)")
                 resume(.failure(error))
                 if !core.isUp {
                     // Out of step with the mailbox: start over next time.

@@ -51,6 +51,8 @@ public final class AX25Stream: ByteStream, @unchecked Sendable {
     public let configuration: AX25LinkConfiguration
     private let channel: DatagramChannel
     private let clock: @Sendable () -> Date
+    /// Records frames and link states, if set.
+    public var log: LinkLog?
 
     private let lock = NSLock()
     private var connection: AX25Connection
@@ -156,6 +158,7 @@ public final class AX25Stream: ByteStream, @unchecked Sendable {
         guard packet.control != .ui, packet.isFullyRepeated,
               packet.destination == configuration.local.withoutFlag,
               packet.source == configuration.remote.withoutFlag else { return }
+        log?.frame("RX", packet)
         lock.withLock {
             guard !isFinished else { return }
             apply(connection.handle(.received(packet, now: clock())))
@@ -184,10 +187,12 @@ public final class AX25Stream: ByteStream, @unchecked Sendable {
         for effect in effects {
             switch effect {
             case let .transmit(packet):
+                log?.frame("TX", packet)
                 channel.send(packet.axudpDatagram())
             case let .deliver(data):
                 events?.yield(.data(data))
             case let .stateChanged(state, reason):
+                log?.note("Link: \(state) (\(reason))")
                 switch state {
                 case .connected:
                     openWaiter?.resume()
