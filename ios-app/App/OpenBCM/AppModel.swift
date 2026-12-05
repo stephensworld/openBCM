@@ -106,7 +106,18 @@ struct Draft: Codable, Hashable, Identifiable {
         case queued
         case sending
         case failed(String)
+        /// Sent, but the mailbox's answer did not say whether it was stored.
+        /// Never sent again by itself.
+        case unclear(String)
         case sent(number: Int?, date: Date)
+
+        /// Only on the user's word: after a refusal or an unclear answer.
+        var canResend: Bool {
+            switch self {
+            case .failed, .unclear: return true
+            default: return false
+            }
+        }
     }
 
     var id = UUID()
@@ -469,7 +480,7 @@ final class AppModel {
     var outboxCount: Int {
         currentDrafts.filter {
             switch $0.state {
-            case .queued, .sending, .failed: return true
+            case .queued, .sending, .failed, .unclear: return true
             default: return false
             }
         }.count
@@ -504,9 +515,16 @@ final class AppModel {
         Task { await sendQueued() }
     }
 
+    /// Marks a message whose fate was unclear as sent, after the user
+    /// checked the mailbox.
+    func markSent(_ draft: Draft) {
+        setState(draft.id, .sent(number: nil, date: Date()))
+    }
+
     /// Sends everything in the outbox of all mailboxes. A message that
     /// cannot reach its mailbox stays in the outbox; one the mailbox
-    /// refused is marked failed and not sent again by itself.
+    /// refused is marked failed, and one that may have arrived is marked
+    /// unclear. Neither is sent again by itself, so nothing goes out twice.
     func sendQueued() async {
         guard !isSendingQueue else { return }
         isSendingQueue = true
@@ -519,15 +537,25 @@ final class AppModel {
             setState(draft.id, .sending)
             do {
                 let result = try await client(for: profile).send(draft.message)
-                if result.stored {
+                switch result.outcome {
+                case .stored:
                     setState(draft.id, .sent(number: result.number, date: Date()))
                     if profile.id == currentID { content.updated[ListKind.mailbox.cacheKey] = nil }
-                } else {
+                case .refused:
                     setState(draft.id, .failed(result.text.isEmpty ? "Die Mailbox hat die Nachricht nicht angenommen." : result.text))
+                case .unclear:
+                    setState(draft.id, .unclear(result.text))
                 }
-            } catch BoxError.network {
-                setState(draft.id, .queued)
-                unreachable.insert(profile.id)
+            } catch BoxError.network(let code, let text) {
+                if Self.neverReachedBox(code) {
+                    // Nothing went out: safe to try again later.
+                    setState(draft.id, .queued)
+                    unreachable.insert(profile.id)
+                } else {
+                    setState(draft.id, .unclear("Verbindung während des Sendens abgebrochen (\(text))."))
+                }
+            } catch BoxError.unauthorized {
+                setState(draft.id, .failed(Self.describe(BoxError.unauthorized)))
             } catch {
                 setState(draft.id, .failed(Self.describe(error)))
             }
@@ -540,6 +568,17 @@ final class AppModel {
             return false
         }
         if drafts.count != before { storeDrafts() }
+    }
+
+    /// Network errors that happen before a request leaves the device.
+    private static func neverReachedBox(_ code: Int) -> Bool {
+        [URLError.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+         .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff,
+         .callIsActive, .appTransportSecurityRequiresSecureConnection,
+         .secureConnectionFailed, .serverCertificateUntrusted,
+         .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+         .serverCertificateHasUnknownRoot]
+            .map(\.rawValue).contains(code)
     }
 
     private func setState(_ id: UUID, _ state: Draft.State) {
@@ -558,8 +597,24 @@ final class AppModel {
     private static func loadDrafts() -> [Draft] {
         guard let data = try? Data(contentsOf: draftsURL),
               var drafts = try? JSONDecoder().decode([Draft].self, from: data) else { return [] }
-        // A send cut short by quitting the app goes back to the outbox.
-        for i in drafts.indices where drafts[i].state == .sending { drafts[i].state = .queued }
+        for i in drafts.indices {
+            switch drafts[i].state {
+            case .sending:
+                // Cut short by quitting the app: it may have arrived.
+                drafts[i].state = .unclear("Das Senden wurde unterbrochen.")
+            case .failed(let text):
+                // Earlier versions missed confirmations in some languages.
+                let page = PageText(data: Data("<pre>\n\(text)\n</pre>".utf8))
+                let result = Parsers.sendResult(page)
+                if result.outcome == .stored {
+                    drafts[i].state = .sent(number: result.number, date: drafts[i].updated)
+                } else if result.outcome == .unclear {
+                    drafts[i].state = .unclear(text)
+                }
+            default:
+                break
+            }
+        }
         return drafts
     }
 

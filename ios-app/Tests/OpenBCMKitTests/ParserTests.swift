@@ -141,6 +141,26 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(r.number, 3)
     }
 
+    func testSendResultLanguages() {
+        func result(_ pre: String) -> SendResult {
+            Parsers.sendResult(PageText(data: Data("<html><body><pre class=\"textfeld\">\n\(pre)\n</pre></body></html>".utf8)))
+        }
+        // German mailbox, as reported from DB0FFL.
+        let de = result("""
+            Nachricht fuer DF4JH @ DB0FFL.#BAY.DEU.EU (Hans) senden,
+            Beenden mit NNNN oder /EX oder CTRL-Z, Abbruch mit /AB oder CTRL-X:
+            1 Zeilen fuer DF4JH @ DB0FFL (4) gespeichert.
+            """)
+        XCTAssertEqual(de.outcome, .stored)
+        XCTAssertEqual(de.number, 4)
+        XCTAssertEqual(result("3 lignes enregistrees pour DB1ABC @ DB0TST (12)").number, 12)
+        XCTAssertEqual(result("Keine Nachricht abgespeichert.").outcome, .refused)
+        XCTAssertEqual(result("No message stored.").outcome, .refused)
+        // Anything else may or may not be stored: never resend by itself.
+        XCTAssertEqual(result("Nachricht fuer DF4JH @ DB0FFL (Hans) senden,").outcome, .unclear)
+        XCTAssertEqual(result("").outcome, .unclear)
+    }
+
     func testEntitiesAndLinks() {
         XCTAssertEqual(PageText.plain("<a href=\"/x\">DB1ABC</a> &gt; TEST &amp; &lt;b&gt; & mehr"), "DB1ABC > TEST & <b> & mehr")
         XCTAssertEqual(PageText.commandWords(ofLink: "/cmd?cmd=READ+amsat+2"), ["READ", "amsat", "2"])

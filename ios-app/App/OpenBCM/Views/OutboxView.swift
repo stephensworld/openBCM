@@ -13,6 +13,7 @@ struct OutboxView: View {
         let all = model.currentDrafts
         let waiting = all.filter { if case .queued = $0.state { return true }; if case .sending = $0.state { return true }; return false }
         let failed = all.filter { if case .failed = $0.state { return true }; return false }
+        let unclear = all.filter { if case .unclear = $0.state { return true }; return false }
         let drafts = all.filter { $0.state == .draft }
         let sent = all.filter(\.isSent)
 
@@ -24,6 +25,15 @@ struct OutboxView: View {
                     Text("Wird gesendet")
                 } footer: {
                     Text(model.isOnline ? "Wird gesendet, sobald die Mailbox erreichbar ist." : "Keine Verbindung. Wird gesendet, sobald du wieder online bist.")
+                }
+            }
+            if !unclear.isEmpty {
+                Section {
+                    ForEach(unclear) { row($0) }
+                } header: {
+                    Text("Unklar")
+                } footer: {
+                    Text("Die Antwort der Mailbox war nicht eindeutig. Bitte dort nachsehen und dann als gesendet markieren oder erneut senden. Die App sendet diese Nachrichten nicht von selbst noch einmal.")
                 }
             }
             if !failed.isEmpty {
@@ -89,6 +99,9 @@ struct OutboxView: View {
                     if case .failed(let text) = draft.state {
                         Text(text).font(.caption).foregroundStyle(.red)
                     }
+                    if case .unclear(let text) = draft.state {
+                        Text(text).font(.caption).foregroundStyle(.secondary)
+                    }
                     if case .sent(let number, _) = draft.state, let number {
                         Text("Auf der Mailbox als Nummer \(number) gespeichert.")
                             .font(.caption).foregroundStyle(.secondary)
@@ -96,6 +109,29 @@ struct OutboxView: View {
                 }
             }
             .foregroundStyle(.primary)
+        }
+        .contextMenu {
+            if case .unclear = draft.state {
+                Button {
+                    model.markSent(draft)
+                } label: {
+                    Label("Als gesendet markieren", systemImage: "checkmark.circle")
+                }
+            }
+            if draft.state.canResend {
+                Button {
+                    model.queue(draft)
+                } label: {
+                    Label("Erneut senden", systemImage: "arrow.clockwise")
+                }
+            }
+            if draft.state != .sending {
+                Button(role: .destructive) {
+                    model.deleteDraft(draft)
+                } label: {
+                    Label("Löschen", systemImage: "trash")
+                }
+            }
         }
         .swipeActions {
             if draft.state != .sending {
@@ -105,7 +141,15 @@ struct OutboxView: View {
                     Label("Löschen", systemImage: "trash")
                 }
             }
-            if case .failed = draft.state {
+            if case .unclear = draft.state {
+                Button {
+                    model.markSent(draft)
+                } label: {
+                    Label("Gesendet", systemImage: "checkmark")
+                }
+                .tint(.green)
+            }
+            if draft.state.canResend {
                 Button {
                     model.queue(draft)
                 } label: {
@@ -126,6 +170,8 @@ struct OutboxView: View {
             ProgressView()
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+        case .unclear:
+            Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
         case .sent:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
         }

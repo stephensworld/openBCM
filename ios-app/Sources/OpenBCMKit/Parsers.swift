@@ -168,18 +168,36 @@ public enum Parsers {
 
     // MARK: Send (`/sendok`)
 
-    // `1 lines stored for DL1XYZ @ DB0TST (3)` in every language: a count
-    // first, the new number in parentheses last.
-    private static let storedLine = Pattern(#"^\s*\d+\s.*\((\d+)\)\s*$"#)
+    // `1 lines stored for DL1XYZ @ DB0TST (3)` (English) or
+    // `1 Zeilen fuer DF4JH @ DB0FFL (4) gespeichert.` (German): in every
+    // language a count first, then the new number in parentheses, maybe
+    // followed by a word.
+    private static let storedLine = Pattern(#"^\s*\d+\s.*\((\d+)\)[^()]*$"#)
 
+    // "No message stored." in the mailbox languages (messages.* line 12).
+    private static let refusals = [
+        "no message stored", "keine nachricht abgespeichert", "kenn nochricht abgschbeicherd",
+        "kaeae nochricht abgschbeicherd", "koi brieafle abgspeichert", "nix obgspeichat",
+        "neischt ofgespaeichert", "schaad, isch han nix fuer desch", "message non enregistre",
+        "nessun messaggio memorizzato", "ningun mensaje memorizado", "nenhuma mensagem registada",
+        "geen bericht gesaved", "brak zapisanych informacji", "brez sporocil", "poruka nije upisana",
+        "sprava nie je ulozena", "zprava neni ulozena", "nincs uzenet eltarolva",
+    ]
+
+    /// Reads the answer to `POST /sendok`. Only a clear confirmation counts
+    /// as stored, only a known "nothing stored" as refused.
     public static func sendResult(_ page: PageText) -> SendResult {
         let text = page.lines.map(\.text).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let joined = text.joined(separator: "\n")
         for line in text.reversed() {
             if let m = storedLine.match(line) {
-                return SendResult(number: Int(m[1]), stored: true, text: text.joined(separator: "\n"))
+                return SendResult(number: Int(m[1]), outcome: .stored, text: joined)
             }
         }
-        return SendResult(number: nil, stored: false, text: text.joined(separator: "\n"))
+        let lower = joined.lowercased()
+            .folding(options: [.diacriticInsensitive], locale: nil)
+        let refused = refusals.contains { lower.contains($0) }
+        return SendResult(number: nil, outcome: refused ? .refused : .unclear, text: joined)
     }
 
     // MARK: Guest login

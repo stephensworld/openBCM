@@ -162,11 +162,29 @@ public struct OutgoingMessage: Hashable, Codable, Sendable {
 
 /// What the mailbox answered to a sent message.
 public struct SendResult: Hashable, Sendable {
+    public enum Outcome: Hashable, Sendable {
+        /// The mailbox confirmed it stored the message.
+        case stored
+        /// The mailbox said it stored nothing.
+        case refused
+        /// Neither: the message may or may not be stored. Never send again
+        /// by itself, the user has to look.
+        case unclear
+    }
+
     /// Number of the stored message, if the mailbox reported one.
     public var number: Int?
-    public var stored: Bool
+    public var outcome: Outcome
     /// The mailbox's own words, for display.
     public var text: String
+
+    public var stored: Bool { outcome == .stored }
+
+    public init(number: Int?, outcome: Outcome, text: String) {
+        self.number = number
+        self.outcome = outcome
+        self.text = text
+    }
 }
 
 // MARK: Replies
