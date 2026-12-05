@@ -66,6 +66,14 @@ Dateien im Verzeichnis `http/` (alle optional):
 | `webmenu.dl`, `webmenu.gb` | Menü der klassischen Ansicht; die Links daraus erscheinen auch in der modernen Ansicht unter „Weitere“ |
 | `logo.gif`, `favicon.png` | Logo in der Kopfleiste bzw. Symbol für Browser und Home-Bildschirm |
 
+## PC und Mobilgeräte getrennt
+
+Mit `httppcsurface <Nr>` in `init.bcm` (Nummern wie bei `a ht`, also 1 bis 6;
+0 = aus) bekommen Windows- und Linux-PCs eine eigene Ansicht, zum Beispiel
+die klassische. Smartphones, Tablets und Macs sehen weiter die Vorgabe aus
+`defhttpsurface`. Erkannt wird das am Browser (User-Agent), ohne JavaScript.
+Wer selbst mit `a ht <Nr>` eine Ansicht gewählt hat, behält sie überall.
+
 ## Alle Benutzer auf die Vorgabe umstellen
 
 Ältere Versionen haben bei jedem Benutzer eine feste Ansicht gespeichert,
@@ -135,6 +143,7 @@ The classic surfaces stay unchanged and can still be selected.
 
 * Users: `a ht 5` (Aurora), `a ht 4` (modern, simple) or `a ht 1/2/3` (classic).
 * Aurora colours: `http/aurora.css`; `defhttpsurface 4` makes Aurora the default.
+* `httppcsurface <n>` (1..6, 0 = off): separate surface for Windows/Linux PCs; phones, tablets and Macs keep the default.
 * "Klar" (`a ht 6`, `defhttpsurface 5`): bright and tidy, few main entries, message lists as rows; colours in `http/klar.css`.
 * Sysop: `defhttpsurface 3` in `init.bcm` makes it the default
   (new installations use it automatically).

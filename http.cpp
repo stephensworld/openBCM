@@ -96,6 +96,7 @@ private:
   int  status;
   int  logout;
   int  userlogin, guestlogin;
+  int  pcbrowser;   // Windows-/Linux-PC laut User-Agent
   char file[80];
   char userpass[50];
 //  char referer[100];
@@ -523,6 +524,7 @@ void httpd::get_request (void)
   logout = 0;
   userlogin = 0;
   guestlogin = 0;
+  pcbrowser = 0;
   *file = 0;
   *login = 0;
   *pw = 0;
@@ -676,6 +678,15 @@ void httpd::get_request (void)
       }
 /*      if (stristr(locinbuf, "Referer") == locinbuf)
         get_field(locinbuf, referer, sizeof(referer)); */
+      if (stristr(locinbuf, "User-Agent") == locinbuf)
+      { // Windows-/Linux-PC? (Mac, iPad und Smartphones zaehlen nicht dazu)
+        pcbrowser = (stristr(locinbuf, "Windows")
+                     || stristr(locinbuf, "X11")
+                     || stristr(locinbuf, "Linux")
+                     || stristr(locinbuf, "CrOS"))
+                    && ! stristr(locinbuf, "Android")
+                    && ! stristr(locinbuf, "Mobile");
+      }
       if (stristr(locinbuf, "Host") == locinbuf)
         get_field(locinbuf, host, sizeof(host));
       if (stristr(locinbuf, "Content-length") == locinbuf)
@@ -800,7 +811,12 @@ void httpd::get_request (void)
     strupr(login);
     loaduser(login, u, 0);
     if (u->httpsurface == 0)
-      httpsurface = m.defhttpsurface;
+    { // keine eigene Wahl: Vorgabe, fuer PCs ggf. eigene Vorgabe
+      if (pcbrowser && m.httppcsurface)
+        httpsurface = m.httppcsurface - 1;
+      else
+        httpsurface = m.defhttpsurface;
+    }
     else
       httpsurface = u->httpsurface - 1;
     sprintf(t->name, "/%s", login);

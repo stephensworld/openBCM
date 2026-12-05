@@ -1074,6 +1074,8 @@ typedef struct mailpara_t
   unsigned httpshowsysopcall;
   unsigned httprobots;
   unsigned httpcookie;
+  unsigned httppcsurface;           // Ansicht fuer Windows-/Linux-PCs
+                                    // (0=aus, sonst wie "a ht": 1..6)
   char     httpimprint[120];        // Adresse Impressum (leer = eingebaut)
   char     httpprivacy[120];        // Adresse Datenschutz (leer = eingebaut)
   unsigned unsecurettypw;

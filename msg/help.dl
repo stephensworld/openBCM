@@ -3232,6 +3232,18 @@ Die Defaulteinstellung ist der Wert "0" und braucht im Regelfall auch nicht
 geaendert werden.
 
 Siehe auch "Help GUESTCALL"
+\\HTTPPCSURFACE
+(Sysop, init.bcm, nur Linux/Win32)
+Syntax: HTTPPCSURFACE [ 0 | 1 | 2 | 3 | 4 | 5 | 6 ]
+(Vorgabe: 0)
+
+Eigene Web-Ansicht fuer Windows- und Linux-PCs. Mit 0 sehen alle Geraete die
+Vorgabe aus DEFHTTPSURFACE. Mit 1..6 (Nummern wie bei "ALTER HTTPSURFACE")
+bekommen Windows- und Linux-PCs diese Ansicht, waehrend Smartphones, Tablets
+und Macs weiter die Vorgabe sehen. Erkannt wird das am Browser. Hat ein
+Benutzer selbst eine Ansicht gewaehlt, gilt diese auf allen Geraeten.
+
+Siehe auch "Help DEFHTTPSURFACE"
 \\HTTPCOOKIE
 (Sysop, init.bcm, nur Linux/Win32)
 Syntax: HTTPCOOKIE [ 0 | 1 ]

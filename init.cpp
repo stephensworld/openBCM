@@ -91,6 +91,7 @@ static char *beftab[]=
     "OLDUMAIL", "LTQUERY", "DEFSTATUS", "TELLMODE", "NOPOPSMTP", "HTTPACCOUNT",
     "DEFHTTPSURFACE", "HTTPGUESTFIRST", "HTTPTTYPW", "HTTPSHOWSYSOPCALL",
     "HTTPROBOTS", "UNSECURETTYPW", "HTTPCOOKIE", "HTTPIMPRINT", "HTTPPRIVACY",
+    "HTTPPCSURFACE",
     "HOLDTIME", "DEFREA", "DEFHOLD",
 #ifdef HB9EAS_DEBUG
     "HB9EAS_DEBUG",
@@ -182,6 +183,7 @@ static enum befnum
     oldumail, ltquery, defstatus, tellmode, nopopsmtp, httpaccount,
     defhttpsurface, httpguestfirst, httpttypw, httpshowsysopcall,
     httprobots, unsecurettypw, httpcookie, httpimprint, httpprivacy,
+    httppcsurface,
     holdtime, defrea, defhold
 #ifdef HB9EAS_DEBUG
     ,hb9eas_debug
@@ -368,6 +370,11 @@ int mbinitbef (char *befbuf, handle inifile)
              m.httpshowsysopcall = atoi(befbuf);
              if (m.httpshowsysopcall > 1) m.httpshowsysopcall = 1;
              if (m.httpshowsysopcall < 0) m.httpshowsysopcall = 0;
+           } break;
+      case httppcsurface:
+           {
+             m.httppcsurface = atoi(befbuf);
+             if (m.httppcsurface > 6) m.httppcsurface = 0;
            } break;
       case httpcookie:
            {
@@ -1061,6 +1068,8 @@ void mbinit (void)
   m.httpshowsysopcall = 1; // 0=http sysopcallsign is not shown at guest send
                            //   dialog (antispam), 1=call is shown
   m.httprobots = 1;      // 0=http robots access denied, 1=allowed
+  m.httppcsurface = 0;   // 0=PCs sehen dieselbe Ansicht wie alle
+                         // 1..6=Ansicht (wie "a ht") fuer Windows-/Linux-PCs
   m.httpcookie = 1;      // 0=kein Login-Cookie (nur HTTP-Basic-Auth)
                          // 1=Login-Cookie (technisch notwendig)
   *m.httpimprint = 0;    // leer = eingebaute Seite http/imprint.html
@@ -1341,6 +1350,7 @@ void mbparsave (void)
     fprintf(f, "httpshowsysopcall %d\n", m.httpshowsysopcall);
     fprintf(f, "httprobots %d\n", m.httprobots);
     fprintf(f, "httpcookie %d\n", m.httpcookie);
+    fprintf(f, "httppcsurface %d\n", m.httppcsurface);
     fprintf(f, "httpimprint %s\n", m.httpimprint);
     fprintf(f, "httpprivacy %s\n", m.httpprivacy);
     fprintf(f, "unsecurettypw %d\n", m.unsecurettypw);

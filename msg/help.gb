@@ -2922,6 +2922,18 @@ The default value is "0" and must not changed until the sysop wants this
 special feature enabled.
 
 See also HELP GUESTCALL
+\\HTTPPCSURFACE
+(sysop, init.bcm, Linux/Win32 only)
+Syntax: HTTPPCSURFACE [ 0 | 1 | 2 | 3 | 4 | 5 | 6 ]
+(default: 0)
+
+Separate web surface for Windows and Linux PCs. With 0 all devices get the
+default from DEFHTTPSURFACE. With 1..6 (numbers as in "ALTER HTTPSURFACE")
+Windows and Linux PCs get that surface while smartphones, tablets and Macs
+keep the default. Detection uses the browser identification. A surface
+chosen by the user applies on all devices.
+
+See also "Help DEFHTTPSURFACE"
 \\HTTPCOOKIE
 (only sysop, init.bcm, only Linux/Win32)
 Syntax: HTTPCOOKIE [ 0 | 1 ]
