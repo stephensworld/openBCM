@@ -699,6 +699,15 @@ void httpd::get_request (void)
     status = 401;
     return;
   }
+#ifdef _GUEST
+  // "Anmelden" als Gast: ein vorhandenes Gast-Cookie darf nicht wieder
+  // als Anmeldung gelten, sonst erscheint das Anmeldeformular nie
+  if (userlogin && ! stricmp(cookie_login, m.guestcall))
+  {
+    *cookie_login = *cookie_pw = 0;
+    if (! stricmp(login, m.guestcall)) *login = *pw = 0;
+  }
+#endif
   // Impressum, Datenschutz, Stylesheet und Symbole sind ohne Anmeldung
   // abrufbar (muessen auch auf der Anmeldeseite erreichbar sein)
   if (*file && (! strcmp(file, "http/imprint.html")
