@@ -702,6 +702,18 @@ void httpd::get_request (void)
       get_postarea("lpw=", pw, NAMELEN);
       cut_blanktab(login);
       strupr(login);
+#ifdef _GUEST
+      { // Gastzugang ohne sichtbares Passwort
+        char lguest[4];
+        get_postarea("lguest=", lguest, 2);
+        if (*lguest == '1' && strcmp(m.guestcall, "OFF"))
+        {
+          safe_strcpy(login, m.guestcall);
+          get_ttypw(m.guestcall, guestpw);
+          safe_strcpy(pw, guestpw);
+        }
+      }
+#endif
       if (! *login || ! *pw)
       {
         status = 401;
@@ -1046,8 +1058,8 @@ void httpd::put_header (char *title)
        get_ttypw(m.guestcall, guestpw);
        if (strlen(guestpw) > 1)
        {
-         html_putf("<p><b>You can log in as user '%s' with password '%s' for read-only access!</b><br>\n",
-                    m.guestcall, guestpw);
+         // Gast-Passwort wird nicht mehr angezeigt
+         html_putf("<p><b>Read-only guest access is available.</b><br>\n");
          html_putf("<b>If you need full access contact sysop %s!</b></p>\n",
                     m.sysopcall);
        }
@@ -1913,6 +1925,8 @@ void httpd::put_modern_error (char *phrase)
             "background:#1f6feb;color:#fff;text-decoration:none;"
             "font-weight:600}"
             "small{color:#5b6474}"
+            "button.sec{background:#d9dee7;color:#1c2330}"
+            ".guest{margin-top:.8rem}"
             "label{display:grid;gap:.2rem;margin:.6rem 0;font-weight:600}"
             "input{font:inherit;padding:.55rem .7rem;border:1px solid #d9dee7;"
             "border-radius:10px;background:inherit;color:inherit}"
@@ -1967,12 +1981,8 @@ void httpd::put_modern_error (char *phrase)
     {
       get_ttypw(m.guestcall, guestpw_);
       if (strlen(guestpw_) > 1)
-      {
-        html_putf("<p>Gastzugang (nur lesen) / guest access (read only): "
-                  "<b>%s</b> / <b>%s</b></p>\n", m.guestcall, guestpw_);
         html_putf("<p><small>Voller Zugang / full access: Sysop %s"
                   "</small></p>\n", m.sysopcall);
-      }
     }
 #endif
     html_puts("<p><a class=\"btn\" href=\"/\">Anmelden / Log in</a></p>\n");
@@ -2137,13 +2147,16 @@ void httpd::put_modern_loginform (void)
             "</label>\n<button type=\"submit\">Anmelden / Log in</button>\n"
             "</form>\n");
 #ifdef _GUEST
+  // Gastzugang per Schaltflaeche, das Gast-Passwort wird nie angezeigt
   if (strcmp(m.guestcall, "OFF"))
   {
     get_ttypw(m.guestcall, guestpw_);
     if (strlen(guestpw_) > 1)
-      html_putf("<p><small>Gastzugang (nur lesen) / guest access (read "
-                "only): <b>%s</b> / <b>%s</b></small></p>\n",
-                m.guestcall, guestpw_);
+      html_puts("<form method=\"post\" action=\"/mlogin\" class=\"guest\">"
+                "<input type=\"hidden\" name=\"lguest\" value=\"1\">"
+                "<button type=\"submit\" class=\"sec\">Als Gast lesen / "
+                "Read as guest</button></form>\n");
+    memset(guestpw_, 0, sizeof(guestpw_));
   }
 #else
   (void) guestpw_;
