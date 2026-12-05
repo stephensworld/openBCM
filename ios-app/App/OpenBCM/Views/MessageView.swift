@@ -20,8 +20,12 @@ enum TextFont: String, CaseIterable, Identifiable {
 struct MessageView: View {
     @Environment(AppModel.self) private var model
     let ref: MessageRef
+    var onErased: () -> Void = {}
 
     @State private var message: Message?
+    @State private var composing: Draft?
+    @State private var confirmErase = false
+    @State private var eraseError: String?
     @State private var error: String?
     @State private var loading = false
     @AppStorage("textFont") private var textFont = TextFont.automatic
@@ -48,6 +52,34 @@ struct MessageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .task { await load(force: false) }
+        .sheet(item: $composing) { draft in
+            ComposeView(draft: draft)
+        }
+        .confirmationDialog("Nachricht auf der Mailbox löschen?", isPresented: $confirmErase, titleVisibility: .visible) {
+            Button("Löschen", role: .destructive) {
+                Task { await erase() }
+            }
+        } message: {
+            Text("Die Nachricht wird auf der Mailbox gelöscht und ist dann für niemanden mehr lesbar.")
+        }
+        .alert("Löschen fehlgeschlagen", isPresented: Binding(get: { eraseError != nil }, set: { if !$0 { eraseError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(eraseError ?? "")
+        }
+    }
+
+    private func erase() async {
+        do {
+            _ = try await model.erase(ref)
+            onErased()
+        } catch {
+            eraseError = AppModel.describe(error)
+        }
+    }
+
+    private func answer(_ message: OutgoingMessage) {
+        composing = model.newDraft(message)
     }
 
     private func load(force: Bool) async {
@@ -194,6 +226,39 @@ struct MessageView: View {
             if let message {
                 ShareLink(item: shareText(message), subject: Text(message.subject)) {
                     Label("Teilen", systemImage: "square.and.arrow.up")
+                }
+                if model.current?.isGuest == false {
+                    Menu {
+                        Button {
+                            answer(.reply(to: message, quote: true))
+                        } label: {
+                            Label("Antworten mit Zitat", systemImage: "arrowshape.turn.up.left")
+                        }
+                        Button {
+                            answer(.reply(to: message, quote: false))
+                        } label: {
+                            Label("Antworten", systemImage: "arrowshape.turn.up.left")
+                        }
+                        if message.ref.board != model.current?.callsign {
+                            Button {
+                                answer(.comment(on: message, quote: false))
+                            } label: {
+                                Label("In \(message.to) kommentieren", systemImage: "text.bubble")
+                            }
+                        }
+                        if model.canErase(message) {
+                            Divider()
+                            Button(role: .destructive) {
+                                confirmErase = true
+                            } label: {
+                                Label("Löschen", systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        Label("Antworten", systemImage: "arrowshape.turn.up.left")
+                    } primaryAction: {
+                        answer(.reply(to: message, quote: true))
+                    }
                 }
             }
         }

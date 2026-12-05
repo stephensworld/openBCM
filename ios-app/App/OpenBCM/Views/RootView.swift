@@ -6,13 +6,22 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if model.current == nil {
-            WelcomeView()
-        } else {
-            MainView()
-                .id(model.currentID)
+        Group {
+            if model.current == nil {
+                WelcomeView()
+            } else {
+                MainView()
+                    .id(model.currentID)
+            }
+        }
+        .onChange(of: scenePhase) {
+            // Send what waits in the outbox whenever the app comes back.
+            if scenePhase == .active {
+                Task { await model.sendQueued() }
+            }
         }
     }
 }
@@ -29,15 +38,20 @@ struct MainView: View {
         NavigationSplitView(columnVisibility: $columns) {
             SidebarView(selection: $list)
         } content: {
-            if let list {
+            switch list {
+            case .outbox?:
+                OutboxView()
+            case .search?:
+                SearchView(selection: $message)
+            case let list?:
                 MessageListView(kind: list, selection: $message)
-            } else {
+            case nil:
                 ContentUnavailableView("Liste wählen", systemImage: "tray.2",
                                        description: Text("Wähle links „Neu“, dein Postfach oder eine Rubrik."))
             }
         } detail: {
             if let message {
-                MessageView(ref: message)
+                MessageView(ref: message, onErased: { self.message = nil })
                     .id(message)
             } else {
                 ContentUnavailableView("Keine Nachricht ausgewählt", systemImage: "envelope.open",
@@ -86,7 +100,7 @@ struct WelcomeView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            Text("Du brauchst ein Rufzeichen mit Zugang zu einer OpenBCM-Mailbox.")
+            Text("Mit Rufzeichen liest und schreibst du, ohne Rufzeichen liest du als Gast, wenn die Mailbox das erlaubt.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

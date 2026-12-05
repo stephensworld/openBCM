@@ -182,6 +182,17 @@ public enum Parsers {
         return SendResult(number: nil, stored: false, text: text.joined(separator: "\n"))
     }
 
+    // MARK: Guest login
+
+    // `You can log in as user 'GAST' with password 'gast' for read-only access!`
+    private static let guestHint = Pattern(#"user\s+'([^']+)'\s+with\s+password\s+'([^']*)'"#)
+
+    /// Guest login named on the 401 page of mailboxes with a guest account.
+    public static func guestLogin(_ html: String) -> (callsign: String, password: String)? {
+        guard let m = guestHint.match(PageText.plain(html)) else { return nil }
+        return (m[1], m[2])
+    }
+
     // MARK: Helpers
 
     /// `05.12.26` as midnight UTC of that day.

@@ -11,6 +11,13 @@ import XCTest
 private final class FakeTransport: BoxTransport, @unchecked Sendable {
     var requests: [URLRequest] = []
     var answer: (Data, Int)
+    /// Answers given before `answer`, one per request.
+    var queue: [(Data, Int)] = []
+
+    static func data(_ name: String) throws -> Data {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "html", subdirectory: "Fixtures"))
+        return try Data(contentsOf: url)
+    }
 
     init(fixture name: String? = nil, status: Int = 200) throws {
         if let name {
@@ -23,7 +30,7 @@ private final class FakeTransport: BoxTransport, @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         requests.append(request)
-        return answer
+        return queue.isEmpty ? answer : queue.removeFirst()
     }
 }
 
@@ -73,6 +80,55 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(request.url?.path, "/sendok")
         let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
         XCTAssertEqual(body, "to=DL1XYZ&subj=Gr%C3%BC%C3%9Fe+%26+mehr&life=&text=Hallo%0A+nnnn%0AEnde")
+    }
+
+    func testGuestUsesLoginNamedOnPage() async throws {
+        let fake = try FakeTransport(fixture: "en-boards")
+        fake.queue = [(try FakeTransport.data("en-401-guest"), 401)]
+        let guest = BoxClient(account: BoxAccount(host: "db0tst.example", callsign: "", password: ""), transport: fake)
+        let groups = try await guest.boards()
+        XCTAssertEqual(groups.count, 3)
+        XCTAssertEqual(fake.requests.count, 2)
+        XCTAssertNil(fake.requests[0].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(fake.requests[1].value(forHTTPHeaderField: "Authorization"),
+                       "Basic " + Data("GAST:gast".utf8).base64EncodedString())
+    }
+
+    func testGuestFirstMailboxNeedsNoLogin() async throws {
+        let fake = try FakeTransport(fixture: "en-check")
+        let guest = BoxClient(account: BoxAccount(host: "db0tst.example", callsign: "", password: ""), transport: fake)
+        let list = try await guest.check()
+        XCTAssertFalse(list.isEmpty)
+        XCTAssertEqual(fake.requests.count, 1)
+    }
+
+    func testNoGuestAccess() async throws {
+        let guest = BoxClient(account: BoxAccount(host: "db0tst.example", callsign: "", password: ""),
+                              transport: try FakeTransport(fixture: "en-401", status: 401))
+        do {
+            _ = try await guest.boards()
+            XCTFail("expected an error")
+        } catch let error as BoxError {
+            XCTAssertEqual(error, .noGuestAccess)
+        }
+    }
+
+    func testReplyAndComment() throws {
+        let page = try fixture("en-read-dxnews")
+        let m = try XCTUnwrap(Parsers.message(page, ref: MessageRef(board: "DXNEWS", number: 1)))
+        let reply = OutgoingMessage.reply(to: m, quote: true)
+        XCTAssertEqual(reply.to, "DB1ABC")
+        XCTAssertEqual(reply.subject, "Re: 3Y0 aktiv")
+        XCTAssertTrue(reply.text.contains("> Bouvet QRV auf 20m CW."))
+        XCTAssertTrue(reply.isPersonal)
+        let comment = OutgoingMessage.comment(on: m, quote: false)
+        XCTAssertEqual(comment.to, "DXNEWS @ EU")
+        XCTAssertEqual(comment.lifetime, 30)
+        XCTAssertFalse(comment.isPersonal)
+        XCTAssertEqual(OutgoingMessage.replySubject("Re: Hallo"), "Re: Hallo")
+        XCTAssertTrue(OutgoingMessage(to: "DL1XYZ @ DB0ABC", subject: "", text: "").isPersonal)
+        XCTAssertTrue(OutgoingMessage(to: "OE5HPM", subject: "", text: "").isPersonal)
+        XCTAssertFalse(OutgoingMessage(to: "AMSAT @ DL", subject: "", text: "").isPersonal)
     }
 
     /// Runs against a real mailbox when `OPENBCM_TEST_HOST` is set

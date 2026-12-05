@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var adding = false
     @AppStorage("textFont") private var textFont = TextFont.automatic
     @AppStorage("wrapLines") private var wrapLines = true
+    @AppStorage(AppModel.Keys.keepDays) private var keepDays = 60
 
     var body: some View {
         NavigationStack {
@@ -25,7 +26,7 @@ struct SettingsView: View {
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(profile.title).foregroundStyle(.primary)
-                                    Text("\(profile.callsign) · \(profile.address)")
+                                    Text("\(profile.isGuest ? "Gast" : profile.callsign) · \(profile.address)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -52,6 +53,21 @@ struct SettingsView: View {
                     Text("Mailboxen")
                 } footer: {
                     Text("Zum Löschen nach links wischen.")
+                }
+
+                Section {
+                    Picker("Bulletins aufbewahren", selection: $keepDays) {
+                        Text("14 Tage").tag(14)
+                        Text("30 Tage").tag(30)
+                        Text("60 Tage").tag(60)
+                        Text("1 Jahr").tag(365)
+                        Text("Immer").tag(0)
+                    }
+                    .onChange(of: keepDays) { model.purgeOldMessages() }
+                } header: {
+                    Text("Offline")
+                } footer: {
+                    Text("Gelesene und für offline geladene Bulletins bleiben so lange auf diesem Gerät. Dein Postfach bleibt immer erhalten.")
                 }
 
                 Section("Darstellung") {

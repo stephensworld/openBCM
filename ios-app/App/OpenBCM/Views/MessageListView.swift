@@ -20,7 +20,7 @@ struct MessageListView: View {
             }
             ForEach(items) { item in
                 NavigationLink(value: item.ref) {
-                    MessageRow(item: item, showBoard: kind == .new)
+                    MessageRow(item: item, showBoard: kind == .new, unread: model.isUnread(item))
                 }
             }
             if !items.isEmpty {
@@ -37,6 +37,17 @@ struct MessageListView: View {
         .toolbar {
             if model.isLoading(kind) {
                 ToolbarItem(placement: .topBarTrailing) { ProgressView() }
+            }
+            if case .board(let name) = kind {
+                ToolbarItem(placement: .topBarTrailing) {
+                    let on = model.isOffline(name)
+                    Button {
+                        model.setOffline(name, !on)
+                    } label: {
+                        Label(on ? "Nicht mehr offline" : "Offline verfügbar",
+                              systemImage: on ? "arrow.down.circle.fill" : "arrow.down.circle")
+                    }
+                }
             }
         }
     }
@@ -90,13 +101,14 @@ struct MessageListView: View {
 struct MessageRow: View {
     let item: MessageSummary
     let showBoard: Bool
+    var unread = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             CallsignAvatar(callsign: item.from)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
-                    if item.isRead == false {
+                    if unread {
                         Circle().fill(Color.accentColor).frame(width: 8, height: 8)
                             .accessibilityLabel("Ungelesen")
                     }
@@ -109,7 +121,7 @@ struct MessageRow: View {
                 }
                 Text(displaySubject)
                     .font(.subheadline)
-                    .fontWeight(item.isRead == false ? .semibold : .regular)
+                    .fontWeight(unread ? .semibold : .regular)
                     .lineLimit(2)
                 HStack(spacing: 6) {
                     if showBoard {

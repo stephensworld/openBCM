@@ -15,6 +15,9 @@ public struct BoxAccount: Hashable, Codable, Sendable {
     /// https instead of http, for mailboxes behind a web server with a certificate.
     public var secure: Bool
 
+    /// Without a callsign the app reads as the mailbox's guest.
+    public var isGuest: Bool { callsign.isEmpty }
+
     public init(host: String, port: Int = 8080, callsign: String, password: String, secure: Bool = false) {
         self.host = host.trimmingCharacters(in: .whitespaces)
         self.port = port
@@ -27,6 +30,8 @@ public struct BoxAccount: Hashable, Codable, Sendable {
 public enum BoxError: Error, Equatable, Sendable {
     /// Wrong callsign or password (HTTP 401).
     case unauthorized
+    /// The mailbox has no guest access; reading needs a callsign.
+    case noGuestAccess
     /// The mailbox is switched to maintenance (HTTP 503).
     case maintenance
     /// Another HTTP status.
@@ -125,6 +130,13 @@ public struct BoxClient: Sendable {
         Parsers.mailbox(try await run("DIR"), owner: account.callsign)
     }
 
+    /// Checks that the mailbox can be read (as user or guest); returns the
+    /// number of board groups.
+    @discardableResult
+    public func verifyReading() async throws -> Int {
+        try await boards().count
+    }
+
     public func read(_ ref: MessageRef) async throws -> Message {
         let name = try Self.checkedName(ref.board)
         let page = try await run("READ \(name) \(ref.number)")
@@ -185,15 +197,31 @@ public struct BoxClient: Sendable {
             throw BoxError.invalidAddress
         }
         var request = URLRequest(url: url)
-        let login = Data("\(account.callsign):\(account.password)".utf8).base64EncodedString()
-        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        if !account.isGuest {
+            Self.setLogin(&request, callsign: account.callsign, password: account.password)
+        }
         request.setValue("app", forHTTPHeaderField: "X-BCM-Client")
         request.setValue("OpenBCM-App/1", forHTTPHeaderField: "User-Agent")
         return request
     }
 
+    static func setLogin(_ request: inout URLRequest, callsign: String, password: String) {
+        let login = Data("\(callsign):\(password)".utf8).base64EncodedString()
+        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+    }
+
     private func perform(_ request: URLRequest) async throws -> PageText {
-        let (data, status) = try await transport.send(request)
+        var (data, status) = try await transport.send(request)
+        // Guest: mailboxes that do not let guests in directly name the guest
+        // login on their 401 page; use it for this request.
+        if status == 401, account.isGuest {
+            guard let guest = Parsers.guestLogin(TextDecoding.decode(data)) else {
+                throw BoxError.noGuestAccess
+            }
+            var retry = request
+            Self.setLogin(&retry, callsign: guest.callsign, password: guest.password)
+            (data, status) = try await transport.send(retry)
+        }
         switch status {
         case 200: return PageText(data: data)
         case 401: throw BoxError.unauthorized

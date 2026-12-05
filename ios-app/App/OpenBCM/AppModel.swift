@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Foundation
+import Network
 import Observation
 import OpenBCMKit
 
 /// One mailbox the user has set up. The password lives in the Keychain.
+/// Without a callsign the mailbox is read as guest.
 struct BoxProfile: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
@@ -33,6 +35,8 @@ struct BoxProfile: Codable, Hashable, Identifiable {
         secure = try c.decodeIfPresent(Bool.self, forKey: .secure) ?? false
     }
 
+    var isGuest: Bool { callsign.isEmpty }
+
     /// The name, in capitals if it is a callsign (`db0ffl` → `DB0FFL`).
     var title: String {
         let text = name.isEmpty ? host : name
@@ -47,17 +51,21 @@ struct BoxProfile: Codable, Hashable, Identifiable {
     }
 }
 
-/// A list the app shows: the newest bulletins, the personal mailbox or a board.
+/// What the middle column shows.
 enum ListKind: Hashable, Codable {
     case new
     case mailbox
     case board(String)
+    case outbox
+    case search
 
     var cacheKey: String {
         switch self {
         case .new: return "new"
         case .mailbox: return "mailbox"
         case .board(let name): return "board:" + name
+        case .outbox: return "outbox"
+        case .search: return "search"
         }
     }
 }
@@ -69,6 +77,45 @@ struct BoxContent: Codable {
     var boards: [BoardGroup] = []
     var boardsUpdated: Date?
     var messages: [String: Message] = [:]
+    /// Boards loaded for offline reading, with all their messages.
+    var offlineBoards: [String] = []
+    var lastSync: Date?
+    /// Personal mails fetched for offline reading but not opened yet: the
+    /// mailbox marks them read when they are fetched, the app does not.
+    var unopened: Set<String> = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lists = try c.decodeIfPresent([String: [MessageSummary]].self, forKey: .lists) ?? [:]
+        updated = try c.decodeIfPresent([String: Date].self, forKey: .updated) ?? [:]
+        boards = try c.decodeIfPresent([BoardGroup].self, forKey: .boards) ?? []
+        boardsUpdated = try c.decodeIfPresent(Date.self, forKey: .boardsUpdated)
+        messages = try c.decodeIfPresent([String: Message].self, forKey: .messages) ?? [:]
+        offlineBoards = try c.decodeIfPresent([String].self, forKey: .offlineBoards) ?? []
+        lastSync = try c.decodeIfPresent(Date.self, forKey: .lastSync)
+        unopened = try c.decodeIfPresent(Set<String>.self, forKey: .unopened) ?? []
+    }
+}
+
+/// A message written in the app: a draft, waiting in the outbox, or sent.
+struct Draft: Codable, Hashable, Identifiable {
+    enum State: Codable, Hashable {
+        case draft
+        case queued
+        case sending
+        case failed(String)
+        case sent(number: Int?, date: Date)
+    }
+
+    var id = UUID()
+    var profileID: UUID
+    var message: OutgoingMessage
+    var state: State = .draft
+    var updated = Date()
+
+    var isSent: Bool { if case .sent = state { return true } else { return false } }
 }
 
 @MainActor
@@ -78,9 +125,7 @@ final class AppModel {
     var currentID: UUID? {
         didSet {
             UserDefaults.standard.set(currentID?.uuidString, forKey: Keys.current)
-            content = currentID.map(loadContent) ?? BoxContent()
-            errors = [:]
-            loading = []
+            switchContent()
         }
     }
 
@@ -90,6 +135,18 @@ final class AppModel {
     /// Last error per list, by cache key.
     private(set) var errors: [String: String] = [:]
 
+    /// All drafts and outbox messages of all mailboxes.
+    private(set) var drafts: [Draft] = []
+    private var isSendingQueue = false
+
+    /// Progress of loading for offline reading, nil when idle.
+    private(set) var syncProgress: Double?
+    private(set) var syncStatus: String?
+    private var syncTask: Task<Void, Never>?
+
+    private(set) var isOnline = true
+    private let pathMonitor = NWPathMonitor()
+
     var current: BoxProfile? { profiles.first { $0.id == currentID } }
 
     init() {
@@ -97,16 +154,43 @@ final class AppModel {
            let saved = try? JSONDecoder().decode([BoxProfile].self, from: data) {
             profiles = saved
         }
+        drafts = Self.loadDrafts()
         let stored = UserDefaults.standard.string(forKey: Keys.current).flatMap(UUID.init(uuidString:))
         currentID = profiles.first { $0.id == stored }?.id ?? profiles.first?.id
         // Observers do not run in the initializer.
+        switchContent()
+
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in
+                guard let self else { return }
+                let cameOnline = online && !self.isOnline
+                self.isOnline = online
+                if cameOnline { await self.sendQueued() }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "openbcm.path"))
+    }
+
+    private func switchContent() {
+        syncTask?.cancel()
+        syncTask = nil
+        syncProgress = nil
+        syncStatus = nil
         content = currentID.map(loadContent) ?? BoxContent()
+        errors = [:]
+        loading = []
+        purgeOldMessages()
     }
 
     // MARK: Profiles
 
     func save(_ profile: BoxProfile, password: String) {
-        KeychainStore.setPassword(password, for: profile.id)
+        if profile.isGuest {
+            KeychainStore.deletePassword(for: profile.id)
+        } else {
+            KeychainStore.setPassword(password, for: profile.id)
+        }
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[i] = profile
         } else {
@@ -122,6 +206,8 @@ final class AppModel {
         KeychainStore.deletePassword(for: profile.id)
         try? FileManager.default.removeItem(at: contentURL(profile.id))
         profiles.removeAll { $0.id == profile.id }
+        drafts.removeAll { $0.profileID == profile.id }
+        storeDrafts()
         storeProfiles()
         if currentID == profile.id { currentID = profiles.first?.id }
     }
@@ -149,13 +235,27 @@ final class AppModel {
     func isLoading(_ kind: ListKind) -> Bool { loading.contains(kind.cacheKey) }
     func error(_ kind: ListKind) -> String? { errors[kind.cacheKey] }
 
-    var unreadCount: Int { list(.mailbox).filter { $0.isRead == false }.count }
+    /// Unread for the app: unread on the mailbox, or fetched for offline
+    /// reading and not opened yet.
+    func isUnread(_ item: MessageSummary) -> Bool {
+        item.isRead == false || content.unopened.contains(Self.key(item.ref))
+    }
+
+    var unreadCount: Int { list(.mailbox).filter(isUnread).count }
     var isLoadingBoards: Bool { loading.contains(Keys.boards) }
     var boardsError: String? { errors[Keys.boards] }
 
     /// Loads a list unless it is fresh; `force` always loads (pull to refresh).
     func load(_ kind: ListKind, force: Bool = false) async {
         guard let profile = current else { return }
+        switch kind {
+        case .outbox, .search: return
+        case .mailbox where profile.isGuest: return
+        default: await loadList(kind, profile: profile, force: force)
+        }
+    }
+
+    private func loadList(_ kind: ListKind, profile: BoxProfile, force: Bool) async {
         let key = kind.cacheKey
         if !force, let date = content.updated[key], Date().timeIntervalSince(date) < 120 { return }
         guard !loading.contains(key) else { return }
@@ -168,6 +268,7 @@ final class AppModel {
             case .new: items = try await box.check()
             case .mailbox: items = try await box.mailbox().reversed()
             case .board(let name): items = try await box.list(board: name).reversed()
+            case .outbox, .search: return
             }
             guard currentID == profile.id else { return }
             content.lists[key] = items
@@ -205,24 +306,268 @@ final class AppModel {
 
     /// Reads a message, from the cache if it is there (messages do not change).
     func message(_ ref: MessageRef, force: Bool = false) async throws -> Message {
-        if !force, let cached = cachedMessage(ref) { return cached }
+        if !force, let cached = cachedMessage(ref) {
+            opened(ref)
+            return cached
+        }
         guard let profile = current else { throw BoxError.invalidAddress }
         let message = try await client(for: profile).read(ref)
         guard currentID == profile.id else { return message }
         content.messages[Self.key(ref)] = message
-        markRead(ref)
+        opened(ref)
         persist()
         return message
     }
 
-    private func markRead(_ ref: MessageRef) {
-        let key = ListKind.mailbox.cacheKey
-        guard var mails = content.lists[key], let i = mails.firstIndex(where: { $0.ref == ref }) else { return }
-        mails[i].isRead = true
-        content.lists[key] = mails
+    /// The user opened a message: it is read now.
+    private func opened(_ ref: MessageRef) {
+        let key = Self.key(ref)
+        var changed = content.unopened.remove(key) != nil
+        let listKey = ListKind.mailbox.cacheKey
+        if var mails = content.lists[listKey], let i = mails.firstIndex(where: { $0.ref == ref }),
+           mails[i].isRead != true {
+            mails[i].isRead = true
+            content.lists[listKey] = mails
+            changed = true
+        }
+        if changed { persist() }
     }
 
-    private static func key(_ ref: MessageRef) -> String { "\(ref.board)/\(ref.number)" }
+    /// May the user erase this message? Own mails and own bulletins.
+    func canErase(_ message: Message) -> Bool {
+        guard let profile = current, !profile.isGuest else { return false }
+        return message.ref.board == profile.callsign || message.from == profile.callsign
+    }
+
+    /// Erases a message on the mailbox; returns the mailbox's words.
+    func erase(_ ref: MessageRef) async throws -> String {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        let text = try await client(for: profile).erase(ref)
+        let key = Self.key(ref)
+        content.messages[key] = nil
+        content.unopened.remove(key)
+        for (listKey, items) in content.lists {
+            content.lists[listKey] = items.filter { $0.ref != ref }
+        }
+        persist()
+        return text
+    }
+
+    static func key(_ ref: MessageRef) -> String { "\(ref.board)/\(ref.number)" }
+
+    // MARK: Search
+
+    /// Stored messages whose title, sender or text contain `query`, newest first.
+    func search(_ query: String) -> [Message] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return [] }
+        return content.messages.values
+            .filter {
+                $0.subject.localizedCaseInsensitiveContains(q) || $0.from.localizedCaseInsensitiveContains(q)
+                    || $0.to.localizedCaseInsensitiveContains(q) || $0.body.localizedCaseInsensitiveContains(q)
+            }
+            .sorted { ($0.date ?? .distantPast, $0.ref.number) > ($1.date ?? .distantPast, $1.ref.number) }
+    }
+
+    var storedMessageCount: Int { content.messages.count }
+
+    // MARK: Offline
+
+    func isOffline(_ board: String) -> Bool { content.offlineBoards.contains(board) }
+
+    func setOffline(_ board: String, _ on: Bool) {
+        content.offlineBoards.removeAll { $0 == board }
+        if on { content.offlineBoards.append(board) }
+        content.offlineBoards.sort()
+        persist()
+    }
+
+    var isSyncing: Bool { syncTask != nil }
+
+    /// Loads the mailbox and every board marked for offline reading, with
+    /// all messages not stored yet.
+    func startSync() {
+        guard syncTask == nil, let profile = current else { return }
+        syncTask = Task { [weak self] in
+            await self?.sync(profile)
+            self?.syncTask = nil
+            self?.syncProgress = nil
+        }
+    }
+
+    func cancelSync() {
+        syncTask?.cancel()
+    }
+
+    private func sync(_ profile: BoxProfile) async {
+        syncProgress = 0
+        syncStatus = "Listen werden geladen …"
+        var kinds: [ListKind] = profile.isGuest ? [] : [.mailbox]
+        kinds += content.offlineBoards.map { ListKind.board($0) }
+        for kind in kinds {
+            if Task.isCancelled { break }
+            await loadList(kind, profile: profile, force: true)
+        }
+        let box = client(for: profile)
+        let wanted = kinds.flatMap { list($0) }.filter { cachedMessage($0.ref) == nil }
+        var done = 0
+        var failed = 0
+        for item in wanted {
+            if Task.isCancelled || currentID != profile.id { break }
+            syncStatus = "Nachricht \(done + 1) von \(wanted.count)"
+            do {
+                let message = try await box.read(item.ref)
+                let key = Self.key(item.ref)
+                content.messages[key] = message
+                if item.ref.board == profile.callsign, item.isRead == false {
+                    content.unopened.insert(key)
+                }
+                if done % 10 == 9 { persist() }
+            } catch BoxError.network(let code, let text) {
+                syncStatus = Self.describe(BoxError.network(code: code, text: text))
+                persist()
+                return
+            } catch {
+                failed += 1
+            }
+            done += 1
+            syncProgress = Double(done) / Double(max(wanted.count, 1))
+        }
+        guard currentID == profile.id else { return }
+        content.lastSync = Date()
+        persist()
+        if Task.isCancelled {
+            syncStatus = "Abgebrochen nach \(done) Nachrichten."
+        } else if wanted.isEmpty {
+            syncStatus = "Alles ist schon offline verfügbar."
+        } else {
+            syncStatus = failed == 0 ? "\(done) Nachrichten offline verfügbar."
+                : "\(done - failed) Nachrichten geladen, \(failed) nicht lesbar."
+        }
+    }
+
+    /// Removes stored bulletins older than the chosen number of days (the
+    /// personal mailbox stays).
+    func purgeOldMessages() {
+        let days = UserDefaults.standard.object(forKey: Keys.keepDays) as? Int ?? 60
+        guard days > 0, let profile = current else { return }
+        let limit = Date().addingTimeInterval(-Double(days) * 86_400)
+        let before = content.messages.count
+        content.messages = content.messages.filter { _, m in
+            m.ref.board == profile.callsign || (m.date ?? Date()) >= limit
+        }
+        if content.messages.count != before { persist() }
+    }
+
+    // MARK: Drafts and outbox
+
+    var currentDrafts: [Draft] {
+        drafts.filter { $0.profileID == currentID }.sorted { $0.updated > $1.updated }
+    }
+
+    /// Messages waiting to be sent or that failed, for the badge.
+    var outboxCount: Int {
+        currentDrafts.filter {
+            switch $0.state {
+            case .queued, .sending, .failed: return true
+            default: return false
+            }
+        }.count
+    }
+
+    func newDraft(_ message: OutgoingMessage = OutgoingMessage(to: "", subject: "", text: "")) -> Draft? {
+        guard let id = currentID else { return nil }
+        return Draft(profileID: id, message: message)
+    }
+
+    func saveDraft(_ draft: Draft) {
+        var draft = draft
+        draft.updated = Date()
+        if let i = drafts.firstIndex(where: { $0.id == draft.id }) {
+            drafts[i] = draft
+        } else {
+            drafts.append(draft)
+        }
+        storeDrafts()
+    }
+
+    func deleteDraft(_ draft: Draft) {
+        drafts.removeAll { $0.id == draft.id }
+        storeDrafts()
+    }
+
+    /// Puts a message into the outbox and tries to send it right away.
+    func queue(_ draft: Draft) {
+        var draft = draft
+        draft.state = .queued
+        saveDraft(draft)
+        Task { await sendQueued() }
+    }
+
+    /// Sends everything in the outbox of all mailboxes. A message that
+    /// cannot reach its mailbox stays in the outbox; one the mailbox
+    /// refused is marked failed and not sent again by itself.
+    func sendQueued() async {
+        guard !isSendingQueue else { return }
+        isSendingQueue = true
+        defer { isSendingQueue = false }
+        var unreachable: Set<UUID> = []
+        for draft in drafts where draft.state == .queued {
+            guard !unreachable.contains(draft.profileID),
+                  let profile = profiles.first(where: { $0.id == draft.profileID }), !profile.isGuest
+            else { continue }
+            setState(draft.id, .sending)
+            do {
+                let result = try await client(for: profile).send(draft.message)
+                if result.stored {
+                    setState(draft.id, .sent(number: result.number, date: Date()))
+                    if profile.id == currentID { content.updated[ListKind.mailbox.cacheKey] = nil }
+                } else {
+                    setState(draft.id, .failed(result.text.isEmpty ? "Die Mailbox hat die Nachricht nicht angenommen." : result.text))
+                }
+            } catch BoxError.network {
+                setState(draft.id, .queued)
+                unreachable.insert(profile.id)
+            } catch {
+                setState(draft.id, .failed(Self.describe(error)))
+            }
+        }
+        // Sent messages stay visible for a week.
+        let weekAgo = Date().addingTimeInterval(-7 * 86_400)
+        let before = drafts.count
+        drafts.removeAll { draft in
+            if case .sent(_, let date) = draft.state { return date < weekAgo }
+            return false
+        }
+        if drafts.count != before { storeDrafts() }
+    }
+
+    private func setState(_ id: UUID, _ state: Draft.State) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
+        drafts[i].state = state
+        drafts[i].updated = Date()
+        storeDrafts()
+    }
+
+    private static var draftsURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("drafts.json")
+    }
+
+    private static func loadDrafts() -> [Draft] {
+        guard let data = try? Data(contentsOf: draftsURL),
+              var drafts = try? JSONDecoder().decode([Draft].self, from: data) else { return [] }
+        // A send cut short by quitting the app goes back to the outbox.
+        for i in drafts.indices where drafts[i].state == .sending { drafts[i].state = .queued }
+        return drafts
+    }
+
+    private func storeDrafts() {
+        if let data = try? JSONEncoder().encode(drafts) {
+            try? data.write(to: Self.draftsURL, options: .atomic)
+        }
+    }
 
     // MARK: Errors
 
@@ -230,6 +575,8 @@ final class AppModel {
         switch error {
         case BoxError.unauthorized:
             return "Rufzeichen oder Passwort stimmen nicht."
+        case BoxError.noGuestAccess:
+            return "Diese Mailbox bietet keinen Gastzugang. Zum Lesen brauchst du ein Rufzeichen mit Passwort."
         case BoxError.maintenance:
             return "Die Mailbox ist gerade in Wartung."
         case BoxError.http(let status):
@@ -293,9 +640,10 @@ final class AppModel {
         try? data.write(to: contentURL(id), options: .atomic)
     }
 
-    private enum Keys {
+    enum Keys {
         static let profiles = "profiles"
         static let current = "currentProfile"
         static let boards = "boards"
+        static let keepDays = "keepDays"
     }
 }

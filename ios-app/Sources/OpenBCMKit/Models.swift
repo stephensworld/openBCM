@@ -168,3 +168,42 @@ public struct SendResult: Hashable, Sendable {
     /// The mailbox's own words, for display.
     public var text: String
 }
+
+// MARK: Replies
+
+extension OutgoingMessage {
+    /// Personal answer to the sender of `message`.
+    public static func reply(to message: Message, quote: Bool) -> OutgoingMessage {
+        OutgoingMessage(to: message.from, subject: replySubject(message.subject),
+                        text: quote ? quoted(message) : "")
+    }
+
+    /// Public comment in the same board and distribution as `message`.
+    public static func comment(on message: Message, quote: Bool) -> OutgoingMessage {
+        let to = message.at.isEmpty ? message.to : "\(message.to) @ \(message.at)"
+        return OutgoingMessage(to: to, subject: replySubject(message.subject),
+                               text: quote ? quoted(message) : "", lifetime: message.lifetime)
+    }
+
+    /// `Re: ` once, however often the title was answered before.
+    public static func replySubject(_ subject: String) -> String {
+        let trimmed = subject.trimmingCharacters(in: .whitespaces)
+        if trimmed.lowercased().hasPrefix("re:") || trimmed.lowercased().hasPrefix("re ") { return trimmed }
+        return "Re: " + trimmed
+    }
+
+    static func quoted(_ message: Message) -> String {
+        let lines = message.body.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? ">" : "> " + $0 }
+        return "\n\n\(message.from) schrieb:\n" + lines.joined(separator: "\n")
+    }
+
+    /// A personal mail (to a callsign) rather than a bulletin (to a board).
+    /// Callsigns contain a digit after at most three leading characters.
+    public var isPersonal: Bool {
+        let target = to.split(separator: "@").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        guard target.count >= 3, target.count <= 9 else { return false }
+        let chars = Array(target)
+        return chars.prefix(3).contains(where: \.isNumber) && chars.last?.isLetter == true
+    }
+}

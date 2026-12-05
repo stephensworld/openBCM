@@ -16,6 +16,7 @@ struct BoxEditorView: View {
     @State private var port = "8080"
     @State private var callsign = ""
     @State private var password = ""
+    @State private var guest = false
     @State private var test: TestState = .idle
 
     private enum TestState: Equatable {
@@ -46,16 +47,23 @@ struct BoxEditorView: View {
                 }
 
                 Section {
-                    TextField("Rufzeichen", text: $callsign)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .textContentType(.username)
-                    SecureField("Passwort", text: $password)
-                        .textContentType(.password)
+                    Toggle("Als Gast lesen", isOn: $guest)
+                    if !guest {
+                        TextField("Rufzeichen", text: $callsign)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .textContentType(.username)
+                        SecureField("Passwort", text: $password)
+                            .textContentType(.password)
+                    }
                 } header: {
                     Text("Anmeldung")
                 } footer: {
-                    Text("Über das Internet gilt dein TTY-Passwort der Mailbox (einrichten mit „A TTYPW“). Über HAMNET (44er-Adressen) fragen viele Mailboxen stattdessen deinen dort eingetragenen Vornamen ab. Das Passwort wird unverschlüsselt übertragen und nur auf diesem Gerät im Schlüsselbund gespeichert.")
+                    if guest {
+                        Text("Ohne Anmeldung liest du die Rubriken als Gast, sofern die Mailbox einen Gastzugang hat. Postfach und Schreiben brauchen ein Rufzeichen.")
+                    } else {
+                        Text("Über das Internet gilt dein TTY-Passwort der Mailbox (einrichten mit „A TTYPW“). Über HAMNET (44er-Adressen) fragen viele Mailboxen stattdessen deinen dort eingetragenen Vornamen ab. Das Passwort wird unverschlüsselt übertragen und nur auf diesem Gerät im Schlüsselbund gespeichert.")
+                    }
                 }
 
                 Section {
@@ -73,7 +81,7 @@ struct BoxEditorView: View {
                         Text(text).font(.footnote).foregroundStyle(.red)
                     }
                     if case .ok(let count) = test {
-                        Text(count == 1 ? "Angemeldet. 1 Nachricht im Postfach." : "Angemeldet. \(count) Nachrichten im Postfach.")
+                        Text(okText(count))
                             .font(.footnote).foregroundStyle(.green)
                     }
                 }
@@ -93,6 +101,7 @@ struct BoxEditorView: View {
             .onChange(of: address) { test = .idle }
             .onChange(of: callsign) { test = .idle }
             .onChange(of: password) { test = .idle }
+            .onChange(of: guest) { test = .idle }
         }
     }
 
@@ -130,7 +139,12 @@ struct BoxEditorView: View {
     }
 
     private var isValid: Bool {
-        parsed != nil && !callsign.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
+        parsed != nil && (guest || (!callsign.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty))
+    }
+
+    private func okText(_ count: Int) -> String {
+        if guest { return "Als Gast verbunden. \(count) Rubrikengruppen gefunden." }
+        return count == 1 ? "Angemeldet. 1 Nachricht im Postfach." : "Angemeldet. \(count) Nachrichten im Postfach."
     }
 
     private func makeProfile() -> BoxProfile? {
@@ -140,7 +154,7 @@ struct BoxEditorView: View {
         p.host = parsed.host
         p.port = parsed.port
         p.secure = parsed.secure
-        p.callsign = callsign.trimmingCharacters(in: .whitespaces).uppercased()
+        p.callsign = guest ? "" : callsign.trimmingCharacters(in: .whitespaces).uppercased()
         return p
     }
 
@@ -150,6 +164,7 @@ struct BoxEditorView: View {
         address = profile.secure ? "https://" + profile.host : profile.host
         port = String(profile.port)
         callsign = profile.callsign
+        guest = profile.isGuest
         password = model.password(for: profile)
     }
 
@@ -157,7 +172,13 @@ struct BoxEditorView: View {
         guard let p = makeProfile() else { return }
         test = .running
         do {
-            let count = try await model.client(for: p, password: password).verifyLogin()
+            let box = model.client(for: p, password: guest ? "" : password)
+            let count: Int
+            if guest {
+                count = try await box.verifyReading()
+            } else {
+                count = try await box.verifyLogin()
+            }
             test = .ok(count)
         } catch {
             test = .failed(AppModel.describe(error))
