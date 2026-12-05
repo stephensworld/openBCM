@@ -57,6 +57,8 @@ struct MessageListView: View {
         case .new: return "Neu"
         case .mailbox: return "Postfach"
         case .board(let name): return name
+        case .outbox: return "Postausgang"
+        case .search: return "Suchen"
         }
     }
 
