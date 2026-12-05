@@ -12,7 +12,8 @@ bleiben unverändert erhalten und sind jederzeit wählbar.
 | 1 | 0 | klassisch mit Frames |
 | 2 | 1 | klassisch ohne Frames, mit CSS |
 | 3 | 2 | klassisch, schlicht |
-| **4** | **3** | **modern (neu)** |
+| **4** | **3** | **modern, schlicht** |
+| **5** | **4** | **Aurora (Verläufe, Symbole, Tab-Leiste am Handy)** |
 
 ## Eigenschaften
 
@@ -90,6 +91,14 @@ Abstürzen beim Start.
 
 ## Screenshots
 
+Aurora:
+
+| Smartphone | Anmeldung | PC |
+|---|---|---|
+| ![](screenshots/a2-handy-start.png) | ![](screenshots/a1-handy-anmeldung.png) | ![](screenshots/a7-pc-start.png) |
+
+Schlicht:
+
 | Smartphone | Menü | Nachricht lesen | Senden |
 |---|---|---|---|
 | ![](screenshots/1-handy-start.png) | ![](screenshots/2-handy-menue.png) | ![](screenshots/3-handy-lesen.png) | ![](screenshots/4-handy-senden.png) |
@@ -103,7 +112,8 @@ Abstürzen beim Start.
 The built-in HTTP interface got an additional modern, responsive surface.
 The classic surfaces stay unchanged and can still be selected.
 
-* Users: `a ht 4` (modern) or `a ht 1/2/3` (classic), or use the menu entry.
+* Users: `a ht 5` (Aurora), `a ht 4` (modern, simple) or `a ht 1/2/3` (classic).
+* Aurora colours: `http/aurora.css`; `defhttpsurface 4` makes Aurora the default.
 * Sysop: `defhttpsurface 3` in `init.bcm` makes it the default
   (new installations use it automatically).
 * `httpcookie 0` disables the login cookie completely.
