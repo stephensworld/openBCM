@@ -1,0 +1,7 @@
+
+
+Directory of AMSAT:
+   1  DB1ABC > AMSAT    05.12.26    1 #60  @DL     ISS Ueberflug heute
+   2  DL1XYZ > AMSAT    05.12.26    1 #60  @WW     SO-50 Bahn
+Help Dir Read Erase Check REPly Send Alter Quit
+(AMSAT)-->

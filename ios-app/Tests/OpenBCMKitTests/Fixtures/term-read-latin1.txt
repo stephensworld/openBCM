@@ -1,0 +1,15 @@
+
+DB1ABC > DB1ABC   05.12.26 21:31z 1 Lines 22 Bytes #999 (0) @ DB0TST.#BAY.DEU.E
+MID : 5S0DB0TST00F
+Read: DB1ABC
+Subj: Umlaute Latin1
+Path: DB0TST
+Sent: 261205/2131z @:DB0TST.#BAY.DEU.EU [OpenBCM] obcm1.13-38-g65b7
+From: DB1ABC @ DB0TST.#BAY.DEU.EU (Max)
+To:   DB1ABC @ DB0TST.#BAY.DEU.EU
+X-Info: Sent with login password
+
+Grüße aus München äöü
+
+Help Dir Read Erase Check REPly Send Alter Quit
+(DB1ABC)-->

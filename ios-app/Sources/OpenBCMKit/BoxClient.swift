@@ -45,6 +45,18 @@ public enum BoxError: Error, Equatable, Sendable {
     /// No connection; `code` is the `URLError` code (offline, timeout,
     /// host unknown, ...), `text` the system's words.
     case network(code: Int, text: String)
+    /// A terminal link (AX.25) failed; `code` as for ``network(code:text:)``
+    /// (cannot connect, timed out, connection lost), `text` says why in
+    /// words for the user.
+    case link(code: Int, text: String)
+
+    /// The `URLError` code of a network or link failure.
+    public var networkCode: Int? {
+        switch self {
+        case let .network(code, _), let .link(code, _): return code
+        default: return nil
+        }
+    }
 }
 
 /// One HTTP exchange; replaced by a fake in tests.

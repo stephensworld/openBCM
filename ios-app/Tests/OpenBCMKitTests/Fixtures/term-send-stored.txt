@@ -1,0 +1,7 @@
+
+Subject ><<SUBJECT+TEXT>>
+Enter text for DB1ABC @ DB0TST.#BAY.DEU.EU (Max) 
+Ending with NNNN or /EX or CTRL-Z, abort with /AB or CTRL-X:
+1 lines stored for DB1ABC @ DB0TST (6) 
+Help Dir Read Erase Check REPly Send Alter Quit
+(DB1ABC)-->

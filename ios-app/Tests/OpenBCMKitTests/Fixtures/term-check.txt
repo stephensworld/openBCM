@@ -1,0 +1,11 @@
+
+     # From     To           No Date     @      Bytes LT  Subject
+
+     2 DB1ABC > WXCAM.........1 05.12.26 FFL      677 999 (BIN) Webcam Test
+     3 DL1XYZ > AMSAT.........2 05.12.26 WW        10  60 SO-50 Bahn
+     4 DB1ABC > BBS...........1 05.12.26 DL         5  90 Neue Mailbox DB0TST
+     5 DB1ABC > DXNEWS........1 05.12.26 EU        66  30 3Y0 aktiv
+     6 DB1ABC > AMSAT.........1 05.12.26 DL        29  60 ISS Ueberflug heute
+     7 DB1ABC > TEST..........1 05.12.26 ALL       74 999 Hallo Welt Test
+Help Dir Read Erase Check REPly Send Alter Quit
+(DB1ABC)-->

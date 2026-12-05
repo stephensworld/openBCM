@@ -20,7 +20,16 @@ public struct PageText: Sendable {
         public var links: [String]
     }
 
+    /// Where the lines come from.
+    public enum Source: Sendable {
+        /// A page of the web interface: lines may carry tags and links.
+        case html
+        /// Plain terminal output (AX.25 or telnet): no tags, no links.
+        case terminal
+    }
+
     public var lines: [Line]
+    public var source: Source = .html
 
     /// Text of all lines, joined with newlines.
     public var text: String { lines.map(\.text).joined(separator: "\n") }
@@ -38,6 +47,25 @@ public struct PageText: Sendable {
             return Line(raw: raw, text: PageText.plain(raw), links: PageText.links(in: raw))
         }
         // Drop the empty first line right after `<pre>`.
+        while let first = lines.first, first.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeFirst()
+        }
+    }
+
+    /// Terminal output as received over a connected link: line ends CR,
+    /// LF or CR LF; text kept exactly, `<` and `&` included.
+    public init(terminal data: Data) {
+        self.init(terminalText: TextDecoding.decodeTerminal(data))
+    }
+
+    public init(terminalText text: String) {
+        source = .terminal
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map { raw in
+            let text = String(raw.filter { $0 != "\u{0}" })
+            return Line(raw: text, text: text, links: [])
+        }
         while let first = lines.first, first.text.trimmingCharacters(in: .whitespaces).isEmpty {
             lines.removeFirst()
         }
@@ -172,13 +200,55 @@ public enum TextDecoding {
         "\u{02DC}", "\u{2122}", "\u{0161}", "\u{203A}", "\u{0153}", nil, "\u{017E}", "\u{0178}",
     ]
 
+    /// Terminal output, line by line: UTF-8, else CP437 where a line looks
+    /// like DOS text (the web interface converts that, the terminal sends
+    /// it as stored), else Windows-1252.
+    public static func decodeTerminal(_ data: Data) -> String {
+        if let s = String(data: data, encoding: .utf8) { return s }
+        var out = ""
+        var start = data.startIndex
+        func flush(_ end: Data.Index) {
+            let line = Data(data[start..<end])
+            out += looksLikeCP437(line) ? decodeCP437(line) : decode(line)
+        }
+        for i in data.indices where data[i] == 0x0A || data[i] == 0x0D {
+            flush(data.index(after: i))
+            start = data.index(after: i)
+        }
+        if start < data.endIndex { flush(data.endIndex) }
+        return out
+    }
+
+    /// German letters of CP437 (ä ö ü Ä Ö Ü ß) outnumber those of ISO 8859-1.
+    static func looksLikeCP437(_ line: Data) -> Bool {
+        if String(data: line, encoding: .utf8) != nil { return false }
+        let dos: Set<UInt8> = [0x84, 0x94, 0x81, 0x8E, 0x99, 0x9A, 0xE1]
+        let latin: Set<UInt8> = [0xE4, 0xF6, 0xFC, 0xC4, 0xD6, 0xDC, 0xDF]
+        let d = line.filter { dos.contains($0) }.count
+        let l = line.filter { latin.contains($0) }.count
+        return d > l
+    }
+
+    static func decodeCP437(_ data: Data) -> String {
+        var scalars = String.UnicodeScalarView()
+        for byte in data {
+            scalars.append(byte < 0x80 ? Unicode.Scalar(byte) : cp437High[Int(byte - 0x80)])
+        }
+        return String(scalars)
+    }
+
+    /// CP437 0x80...0xFF.
+    private static let cp437High: [Unicode.Scalar] = Array(
+        "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{00A0}".unicodeScalars)
+
     /// Decodes each line on its own: mixed messages (an ISO 8859-1 header
     /// with a UTF-8 text) are common after forwarding.
     public static func decodeLines(_ data: Data) -> String {
         if let s = String(data: data, encoding: .utf8) { return s }
         var out = ""
         var start = data.startIndex
-        for i in data.indices where data[i] == 0x0A {
+        // CR as well: over AX.25 lines end with CR alone.
+        for i in data.indices where data[i] == 0x0A || data[i] == 0x0D {
             out += decode(Data(data[start...i]))
             start = data.index(after: i)
         }

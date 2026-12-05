@@ -15,6 +15,7 @@ public enum Parsers {
     /// Each line holds a group, optionally followed by ` / ` and its sub-boards;
     /// every name is a link `d+NAME+-50`.
     public static func boards(_ page: PageText) -> [BoardGroup] {
+        if page.source == .terminal { return terminalBoards(page) }
         var groups: [BoardGroup] = []
         for line in page.lines {
             let names = line.links.compactMap { link -> String? in
@@ -29,6 +30,35 @@ public enum Parsers {
                 groups.append(last)
             } else {
                 groups.append(BoardGroup(name: names[0], boards: Array(names.dropFirst())))
+            }
+        }
+        return groups
+    }
+
+    // `DX       / DXNEWS`, continued as `         / MORE BOARDS`: only
+    // board names (capitals, digits, `-`, `_`), headings have other characters.
+    private static let boardWord = Pattern(#"^[A-Z0-9_-]+$"#)
+
+    /// The board list as plain terminal text, without links.
+    static func terminalBoards(_ page: PageText) -> [BoardGroup] {
+        var groups: [BoardGroup] = []
+        for line in page.lines {
+            let text = line.text.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            let continues = text.hasPrefix("/")
+            let parts = text.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            let head = continues ? [] : parts[0].split(separator: " ").map(String.init)
+            let tail = (continues ? text.dropFirst() : (parts.count > 1 ? parts[1] : ""))
+                .split(separator: " ").map(String.init)
+            let names = head + tail
+            guard !names.isEmpty, names.allSatisfy({ boardWord.match($0) != nil }) else { continue }
+            if continues {
+                guard var last = groups.popLast() else { continue }
+                last.boards.append(contentsOf: names)
+                groups.append(last)
+            } else {
+                guard head.count == 1 else { continue }
+                groups.append(BoardGroup(name: head[0], boards: tail))
             }
         }
         return groups
@@ -106,13 +136,16 @@ public enum Parsers {
         // The box ends a message with its own navigation (`<BR><HR ...` or
         // `<BR><a href=...`); text of the message never starts with a raw tag.
         var lines = page.lines
-        if let end = lines.firstIndex(where: { $0.raw.uppercased().hasPrefix("<BR>") }) {
+        if page.source == .html,
+           let end = lines.firstIndex(where: { $0.raw.uppercased().hasPrefix("<BR>") }) {
             lines = Array(lines[..<end])
         }
-        // The binary part stands on its own line as image or link.
+        // The binary part stands on its own line: as image or link on the
+        // web page, as `*** #BIN#...` in the terminal (`READ -X`).
         var attachments: [Attachment] = []
         lines.removeAll { line in
-            guard let attachment = attachment(in: line.raw) else { return false }
+            let found = page.source == .html ? attachment(in: line.raw) : terminalAttachment(in: line.text, ref: ref)
+            guard let attachment = found else { return false }
             if !attachments.contains(attachment) { attachments.append(attachment) }
             return true
         }
@@ -197,6 +230,32 @@ public enum Parsers {
         name = name.removingPercentEncoding ?? name
         return Attachment(name: name, path: path, kind: kind,
                           sizeKB: sizeTag.match(raw).flatMap { Int($0[1]) })
+    }
+
+    /// Path prefix of binary parts that come over the terminal as AutoBIN:
+    /// `autobin:WXCAM/1/webcam.jpg` (board, number, file name).
+    public static let autoBINPrefix = "autobin:"
+
+    // `*** #BIN#677#|16535#webcam.jpg`: what `READ -X` shows instead of
+    // the binary part.
+    private static let binLine = Pattern(#"^\*\*\* (#BIN#\d+.*?)\s*$"#)
+
+    static func terminalAttachment(in text: String, ref: MessageRef) -> Attachment? {
+        guard let m = binLine.match(text),
+              let header = AutoBINHeader.parseLine(Array(m[1].utf8)) else { return nil }
+        let name = header.filename.map { AutoBINHeader.sanitizedFilename($0) } ?? "datei.bin"
+        let ext = (name as NSString).pathExtension.lowercased()
+        let kind: Attachment.Kind = ["jpg", "jpeg", "png", "gif", "bmp", "webp", "heic"].contains(ext) ? .image : .binary
+        return Attachment(name: name, path: "\(autoBINPrefix)\(ref.board)/\(ref.number)/\(name)", kind: kind,
+                          sizeKB: (header.length + 1023) / 1024)
+    }
+
+    /// Board and number of an AutoBIN path made by ``terminalAttachment(in:ref:)``.
+    public static func autoBINRef(_ path: String) -> MessageRef? {
+        guard path.hasPrefix(autoBINPrefix) else { return nil }
+        let parts = path.dropFirst(autoBINPrefix.count).split(separator: "/", maxSplits: 2)
+        guard parts.count >= 2, let number = Int(parts[1]) else { return nil }
+        return MessageRef(board: String(parts[0]), number: number)
     }
 
     // MARK: Send (`/sendok`)
