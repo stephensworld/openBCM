@@ -2097,15 +2097,6 @@ void httpd::put_modern_homepage (void)
     html_putf("<p>%s</p></section>\n",
               LNG("Was m&ouml;chtest du tun?", "What would you like to do?"));
     html_puts("<div class=\"tiles\">\n");
-    if (guest)
-    {
-      html_putf("<a class=\"hi\" href=\"%s\">",
-                m.httpguestfirst ? "/userlogin" : "/logout");
-      put_icon("login");
-      html_putf("%s<small>%s</small></a>\n", LNG("Anmelden", "Log in"),
-                LNG("Mit Rufzeichen und Passwort: eigene Post lesen und schreiben",
-                    "With callsign and password: read your mail and write"));
-    }
     if (! guest)
     {
       html_puts("<a href=\"/cmd?cmd=d+-20\">"); put_icon("inbox");
