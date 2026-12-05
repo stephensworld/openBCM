@@ -348,7 +348,7 @@ int mbinitbef (char *befbuf, handle inifile)
       case defhttpsurface:
            {
              m.defhttpsurface = atoi(befbuf);
-             if (m.defhttpsurface > 3) m.defhttpsurface = 3;
+             if (m.defhttpsurface > 4) m.defhttpsurface = 4;
              if (m.defhttpsurface < 0) m.defhttpsurface = 0;
            } break;
       case httpguestfirst:
@@ -1044,6 +1044,7 @@ void mbinit (void)
                          // 1=keine Frames, CSS Support
                          // 2=keine Frames, kein CSS Support
                          // 3=modern, responsive (Smartphone), HTML5
+                         // 4=Design "Aurora" (modern, Verlaeufe, Symbole)
   m.httpguestfirst = 0;  // 0=bei httpd-Zugriff normaler Userlogin
                          // 1=immer erst Gastlogin bei httpd-Zugriff
 #ifdef INETMAILGATE

@@ -579,6 +579,7 @@ typedef struct user_t
                                     //     2=>neue Oberflaeche ohne Frames und mit CSS-Support
                                     //     3=>alte Oberflaeche ohne Frames und ohne CSS-Support
                                     //     4=>moderne Oberflaeche (responsive, HTML5)
+                                    //     5=>Design "Aurora"
   char     restplatz[USERDBREST];   // 88 Restplatz -> USERDBREST definieren!!
 
   short unsigned filepos_old;       //  2 Position im Userfile (altes Format)

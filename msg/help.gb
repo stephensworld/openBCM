@@ -301,7 +301,7 @@ switched off, but the menu will be shown like in helplevel "2".
 
 Example:   A H 1    sets the helplevel to 1
 \\ALTER.HTTPSURFACE
-Syntax: A(LTER) HT(TPSURFACE) [ 0 | 1 | 2 | 3 | 4 ]
+Syntax: A(LTER) HT(TPSURFACE) [ 0 | 1 | 2 | 3 | 4 | 5 ]
 
 Configures the look'n'feel of the HTTP surface.
 
@@ -310,6 +310,7 @@ Configures the look'n'feel of the HTTP surface.
    2 -> activates the nice surface without frames but with CSS support
    3 -> activates the simple surface without frames and without CSS support
    4 -> activates the modern surface (mobile friendly, dark mode)
+   5 -> activates the "Aurora" design (modern, icons and gradients)
 
 Example:       a ht 0
 
@@ -1516,7 +1517,7 @@ Sets default ALTER FHOLD value.
 See also HELP ALTER FHOLD
 \\DEFHTTPSURFACE
 (only sysop, init.bcm, only Linux/Win32)
-Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 ]
+Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 | 4 ]
 (default: 3)
 
 With this parameter the default view of the surface of the http service
@@ -1525,6 +1526,7 @@ can be selected:
   defhttps 1   nice looking surface without frames und with CSS-support
   defhttps 2   simple surface without frames and without CSS-support
   defhttps 3   modern surface (responsive, smartphone, dark mode)
+  defhttps 4   "Aurora" design (colours in http/aurora.css)
 
 The modern surface is configured with these files:
   http/modern.css       colours and look (created once)

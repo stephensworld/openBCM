@@ -666,7 +666,7 @@ void reorguser (int delempty)
 					      ux.call, "FBBHCEKMODE");
 #endif
 		errors += reorguser_chkfixchr(&ux.httpsurface,
-					      4, m.defhttpsurface,
+					      5, 0,
 					      ux.call, "HTTPSURFACE");
 
 		ti = ad_time();

@@ -43,13 +43,18 @@
 //                mobile friendly, dark mode, no JavaScript, optional
 //                login cookie (init.bcm: httpcookie), config files
 //                http/modern.css, http/modernmenu.txt, http/modernhome.html
+//20261205 DL4STE added "Aurora" design (HTTP-Surface 5), http/aurora.css
 
 #include "baycom.h"
 #include "http_modern.h"
+#include "http_aurora.h"
 #define BGCOL "\"#FFFFFF\""
 #define HTTPSIGSTR "OBCMHTTPD"
 // internal number of the modern surface (user setting "a ht 4")
 #define HTTP_MODERN 3
+// internal number of the "Aurora" design (user setting "a ht 5")
+#define HTTP_AURORA 4
+#define IS_MODERN(s) ((s) == HTTP_MODERN || (s) == HTTP_AURORA)
 
 // Anmeldung per Formular (statt Passwortfenster des Browsers) ist aktiv,
 // wenn die moderne Oberflaeche Vorgabe ist und Cookies erlaubt sind.
@@ -57,7 +62,7 @@
 void generate_legal_pages (void);
 static int modern_formlogin (void)
 {
-  return m.defhttpsurface == HTTP_MODERN && m.httpcookie;
+  return IS_MODERN(m.defhttpsurface) && m.httpcookie;
 }
 
 //define this if you want files under bcm/http/ to be accessible without pw
@@ -684,6 +689,7 @@ void httpd::get_request (void)
   if (*file && (! strcmp(file, "http/imprint.html")
                 || ! strcmp(file, "http/privacy.html")
                 || ! strcmp(file, "http/modern.css")
+                || ! strcmp(file, "http/aurora.css")
                 || ! strcmp(file, "http/favicon.png")
                 || ! strcmp(file, "http/logo.gif")))
   {
@@ -1029,7 +1035,7 @@ void httpd::put_header (char *title)
   {
     if (status != 401 && status != 404 && status != 503)
       trace(replog, "httpd", "strange request from [%s]", b->peerip);
-    if (httpsurface == HTTP_MODERN || m.defhttpsurface == HTTP_MODERN)
+    if (IS_MODERN(httpsurface) || IS_MODERN(m.defhttpsurface))
     {
       put_modern_error(st_tab[st].phrase);
       return;
@@ -1078,7 +1084,7 @@ void httpd::put_header (char *title)
     html_putf("<b>" STD_BOXHEADER "</b> - Version " VNUMMER " - <i>httpd</i>\n");
     html_putf("</body></html>\n");
   }
-  if (title && httpsurface == HTTP_MODERN)
+  if (title && IS_MODERN(httpsurface))
   {
     put_modern_head(title);
     b->http = ht;
@@ -1151,7 +1157,7 @@ void httpd::put_sendform (char *to, char *lt, char *subj, char *read_)
   if (! to) to = "";
   if (! lt) lt = "";
   if (! subj) subj = "";
-  if (httpsurface == HTTP_MODERN)
+  if (IS_MODERN(httpsurface))
   {
     put_modern_sendform(to, lt, subj, read_);
     return;
@@ -1195,7 +1201,7 @@ void httpd::put_createlogin (char *createlogin, char *createpw) //dh8ymb
 {
   if (! createlogin) createlogin = "";
   if (! createpw) createpw = "";
-  if (httpsurface == HTTP_MODERN)
+  if (IS_MODERN(httpsurface))
   {
     put_modern_createlogin(createlogin, createpw);
     return;
@@ -1232,7 +1238,7 @@ void httpd::put_homepage (char *cmd)
   if (! cmd) cmd = "";
   static char tar[] = " target=\"txt\"";
 
-  if (httpsurface == HTTP_MODERN)
+  if (IS_MODERN(httpsurface))
   {
     put_modern_homepage();
     return;
@@ -1554,6 +1560,87 @@ static int http_file_exists (const char *name)
 
 /*---------------------------------------------------------------------------*/
 
+static int cur_aurora = 0;   // aktuelle Seite im Aurora-Design
+
+static const char *aurora_icon (const char *name)
+//*************************************************************************
+//
+// SVG-Pfade der Symbole (eigene, einfache Strichzeichnungen)
+//
+//*************************************************************************
+{
+  static const struct { const char *n, *d; } tab[] =
+  {
+    { "inbox", "M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z" },
+    { "mail",  "M3 6h18v12H3zM3 7l9 6 9-6" },
+    { "edit",  "M4 20h4L19 9l-4-4L4 16zM14 6l4 4" },
+    { "layers","M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" },
+    { "spark", "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" },
+    { "news",  "M5 4h12v16H7a2 2 0 0 1-2-2zM17 8h2v10a2 2 0 0 1-2 2M8 8h6M8 12h6M8 16h4" },
+    { "clock", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" },
+    { "users", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3a4 4 0 0 1 0 8M22 21a7 7 0 0 0-5-6.7" },
+    { "list",  "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" },
+    { "share", "M4 12h12M12 6l6 6-6 6M20 4v16" },
+    { "alert", "M12 3l10 18H2zM12 10v4M12 17v.01" },
+    { "globe", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" },
+    { "cpu",   "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" },
+    { "info",  "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7v.01" },
+    { "help",  "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4M12 17v.01" },
+    { "book",  "M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2zM4 5v16" },
+    { "out",   "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" },
+    { "swap",  "M4 8h14l-4-4M20 16H6l4 4" },
+    { "home",  "M3 11l9-7 9 7v9h-6v-6H9v6H3z" },
+    { "menu",  "M4 6h16M4 12h16M4 18h16" },
+    { "link",  "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" },
+    { "login", "M9 4H5v16h4M14 8l4 4-4 4M18 12H8" },
+    { "plus",  "M12 5v14M5 12h14" },
+    { NULL, NULL }
+  };
+  int i;
+
+  for (i = 0; tab[i].n; i++)
+    if (! strcmp(tab[i].n, name)) return tab[i].d;
+  return tab[0].d;
+}
+
+static void put_icon (const char *name)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  html_puts("<i class=\"ic\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">"
+            "<path d=\"");
+  html_puts(aurora_icon(name));
+  html_puts("\"/></svg></i>");
+}
+
+static const char *icon_for (const char *href)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  static const struct { const char *h, *i; } tab[] =
+  {
+    { "/cmd?cmd=d+n", "inbox" },   { "/cmd?cmd=d+-20", "mail" },
+    { "/send", "edit" },           { "/cmd?cmd=c+300", "spark" },
+    { "/cmd?cmd=d+baybox", "news" }, { "/cmd?cmd=d+b", "layers" },
+    { "/cmd?cmd=ct", "clock" },    { "/cmd?cmd=log", "users" },
+    { "/cmd?cmd=slog", "list" },   { "/cmd?cmd=st+f", "share" },
+    { "/cmd?cmd=d+-n", "alert" },  { "/cmd?cmd=p+", "globe" },
+    { "/cmd?cmd=ps", "cpu" },      { "/cmd?cmd=u", "users" },
+    { "/cmd?cmd=v", "info" },      { "/cmd?cmd=h+index", "help" },
+    { "/cmd?cmd=h+", "book" },     { "/logout", "out" },
+    { "/cmd?cmd=a+ht", "swap" },   { "/userlogin", "login" },
+    { "/ask", "plus" },
+    { NULL, NULL }
+  };
+  int i;
+
+  for (i = 0; tab[i].h; i++)
+    if (! strncmp(href, tab[i].h, strlen(tab[i].h))) return tab[i].i;
+  return "link";
+}
+
 static void modern_link (const char *href, const char *label)
 //*************************************************************************
 //
@@ -1562,8 +1649,32 @@ static void modern_link (const char *href, const char *label)
   html_puts("<a href=\"");
   html_puts(href);
   html_puts("\">");
+  if (cur_aurora)
+  {
+    put_icon(icon_for(href));
+    html_puts("<span>");
+  }
   html_puts(label);
+  if (cur_aurora) html_puts("</span>");
   html_puts("</a>\n");
+}
+
+static void put_box_badge (void)
+//*************************************************************************
+//
+// Rundes Abzeichen mit dem Suffix des Boxrufzeichens (z.B. "FFL")
+//
+//*************************************************************************
+{
+  char bad[4];
+  const char *p = m.boxname;
+  int i;
+
+  while (*p && ! isdigit((unsigned char) *p)) p++;
+  if (*p) p++; else p = m.boxname;
+  for (i = 0; i < 3 && p[i]; i++) bad[i] = p[i];
+  bad[i] = 0;
+  html_putf("<span class=\"logo\">%s</span>", bad);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1580,6 +1691,14 @@ void httpd::generate_modern_css (void)
   int i;
 
   generate_legal_pages();
+  if (! http_file_exists("http/aurora.css")
+      && (cssfile = s_fopen("http/aurora.css", "sat")) != NULL)
+  {
+    for (i = 0; aurora_css_default[i]; i++)
+      fputs(aurora_css_default[i], cssfile);
+    s_fclose(cssfile);
+    trace(report, "generate_css", "default http/aurora.css created");
+  }
   if (http_file_exists("http/modern.css")) return;
   cssfile = s_fopen("http/modern.css", "sat");
   if (! cssfile) return;
@@ -1629,13 +1748,19 @@ void httpd::put_modern_head (char *title)
     html_puts("<meta name=\"robots\" content=\"noindex,nofollow\">\n");
   html_putf("<title>%s - ", m.boxname);
   html_putesc(title);
-  html_puts("</title>\n<link rel=\"stylesheet\" href=\"/modern.css\">\n");
+  cur_aurora = (httpsurface == HTTP_AURORA);
+  if (cur_aurora)
+    html_puts("</title>\n<meta name=\"theme-color\" content=\"#4f46e5\">\n"
+              "<link rel=\"stylesheet\" href=\"/aurora.css\">\n");
+  else
+    html_puts("</title>\n<link rel=\"stylesheet\" href=\"/modern.css\">\n");
   if (http_file_exists("http/favicon.png"))
     html_puts("<link rel=\"icon\" href=\"/favicon.png\">\n"
               "<link rel=\"apple-touch-icon\" href=\"/favicon.png\">\n");
   else if (http_file_exists("http/logo.gif"))
     html_puts("<link rel=\"icon\" href=\"/logo.gif\">\n");
-  html_puts("</head>\n<body class=\"modern\">\n");
+  html_puts(cur_aurora ? "</head>\n<body class=\"aurora\">\n"
+                       : "</head>\n<body class=\"modern\">\n");
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1656,13 +1781,32 @@ void httpd::put_modern_homepage (void)
   // Kopfleiste
   html_puts("<input type=\"checkbox\" id=\"navtgl\" class=\"navtgl\">\n"
             "<header class=\"bar\">\n");
-  html_putf("<label for=\"navtgl\" class=\"burger\" title=\"%s\">&#9776;</label>\n",
-            LNG("Men&uuml;", "Menu"));
+  cur_aurora = (httpsurface == HTTP_AURORA);
+  if (cur_aurora)
+  {
+    html_putf("<label for=\"navtgl\" class=\"burger\" title=\"%s\">",
+              LNG("Men&uuml;", "Menu"));
+    put_icon("menu");
+    html_puts("</label>\n");
+  }
+  else
+    html_putf("<label for=\"navtgl\" class=\"burger\" title=\"%s\">&#9776;</label>\n",
+              LNG("Men&uuml;", "Menu"));
   html_puts("<a class=\"brand\" href=\"/\">");
   if (http_file_exists("http/logo.gif"))
     html_puts("<img src=\"/logo.gif\" alt=\"\">");
-  html_putf("<b>%s</b>", m.boxname);
-  html_putf("<small>%s</small></a>\n", m.boxheader);
+  else if (cur_aurora)
+    put_box_badge();
+  if (cur_aurora)
+  {
+    html_putf("<span><b>%s</b>", m.boxname);
+    html_putf("<small>%s</small></span></a>\n", m.boxheader);
+  }
+  else
+  {
+    html_putf("<b>%s</b>", m.boxname);
+    html_putf("<small>%s</small></a>\n", m.boxheader);
+  }
   html_putf("<span class=\"who\">%s</span>\n</header>\n", u->call);
 
   // Menue
@@ -1801,7 +1945,13 @@ void httpd::put_modern_homepage (void)
   }
 #endif
   if (! guest)
+  {
+    if (cur_aurora)
+      modern_link("/cmd?cmd=a+ht+4", LNG("Schlichtes Design", "Simple design"));
+    else
+      modern_link("/cmd?cmd=a+ht+5", LNG("Neues Design (Aurora)", "New design (Aurora)"));
     modern_link("/cmd?cmd=a+ht+2", LNG("Klassische Ansicht", "Classic view"));
+  }
   modern_link("/logout", LNG("Abmelden", "Log out"));
   html_puts("</nav>\n<main>\n");
 
@@ -1821,20 +1971,32 @@ void httpd::put_modern_homepage (void)
   // Startseite: Schnellzugriff und optionaler Begruessungstext
   if (! strcmp(uri, "/"))
   {
+    if (cur_aurora)
+    {
+      html_puts("<section class=\"hero\">");
+      html_putf("<h1>%s, %s</h1>", LNG("Hallo", "Hello"),
+                *u->name ? u->name : u->call);
+      html_putf("<p>%s &middot; %s</p></section>\n", m.boxname, m.boxheader);
+    }
     html_puts("<div class=\"tiles\">\n");
     if (! guest)
     {
-      html_putf("<a href=\"/cmd?cmd=d+n\">%s<small>d n</small></a>\n",
-                LNG("Neue Nachrichten", "New mail"));
-      html_putf("<a href=\"/send\">%s<small>send</small></a>\n",
-                LNG("Schreiben", "Write"));
+      html_puts("<a href=\"/cmd?cmd=d+n\">");
+      if (cur_aurora) put_icon("inbox");
+      html_putf("%s<small>d n</small></a>\n", LNG("Neue Nachrichten", "New mail"));
+      html_puts("<a href=\"/send\">");
+      if (cur_aurora) put_icon("edit");
+      html_putf("%s<small>send</small></a>\n", LNG("Schreiben", "Write"));
     }
-    html_putf("<a href=\"/cmd?cmd=c+300\">%s<small>c 300</small></a>\n",
-              LNG("Neueste", "Newest"));
-    html_putf("<a href=\"/cmd?cmd=d+b\">%s<small>d b</small></a>\n",
-              LNG("Rubriken", "Boards"));
-    html_putf("<a href=\"/cmd?cmd=h+index\">%s<small>h index</small></a>\n",
-              LNG("Hilfe", "Help"));
+    html_puts("<a href=\"/cmd?cmd=c+300\">");
+    if (cur_aurora) put_icon("spark");
+    html_putf("%s<small>c 300</small></a>\n", LNG("Neueste", "Newest"));
+    html_puts("<a href=\"/cmd?cmd=d+b\">");
+    if (cur_aurora) put_icon("layers");
+    html_putf("%s<small>d b</small></a>\n", LNG("Rubriken", "Boards"));
+    html_puts("<a href=\"/cmd?cmd=h+index\">");
+    if (cur_aurora) put_icon("help");
+    html_putf("%s<small>h index</small></a>\n", LNG("Hilfe", "Help"));
     html_puts("</div>\n");
     f = s_fopen("http/modernhome.html", "lrt");
     if (f)
@@ -1856,7 +2018,23 @@ void httpd::put_modern_footer (void)
 //
 //*************************************************************************
 {
-  html_puts("</main>\n</div>\n<footer class=\"foot\">\n");
+  html_puts("</main>\n</div>\n");
+  if (cur_aurora)
+  {
+    html_puts("<label for=\"navtgl\" class=\"scrim\"></label>\n"
+              "<nav class=\"tabbar\">");
+    html_puts("<a href=\"/\">"); put_icon("home");
+    html_putf("%s</a>", LNG("Start", "Home"));
+    html_puts("<a href=\"/cmd?cmd=d+n\">"); put_icon("inbox");
+    html_putf("%s</a>", LNG("Neu", "New"));
+    html_puts("<a href=\"/send\" class=\"new\">"); put_icon("edit");
+    html_putf("%s</a>", LNG("Schreiben", "Write"));
+    html_puts("<a href=\"/cmd?cmd=d+b\">"); put_icon("layers");
+    html_putf("%s</a>", LNG("Rubriken", "Boards"));
+    html_puts("<label for=\"navtgl\">"); put_icon("menu");
+    html_putf("%s</label></nav>\n", LNG("Men&uuml;", "Menu"));
+  }
+  html_puts("<footer class=\"foot\">\n");
   html_putf("<div>%s &middot; " STD_BOXHEADER " " VNUMMER " &middot; %s</div>\n",
             m.boxname, datestr(ad_time(), 12));
   html_putf("<details><summary>%s</summary>\n<p>",
@@ -1908,12 +2086,24 @@ void httpd::put_modern_error (char *phrase)
 //*************************************************************************
 {
   char guestpw_[NAMELEN+5];
+  int aurora = (httpsurface == HTTP_AURORA || m.defhttpsurface == HTTP_AURORA);
 
   html_puts("<!DOCTYPE html>\n<html><head><meta charset=\"iso-8859-1\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, "
             "initial-scale=1\">\n"
             "<meta name=\"robots\" content=\"noindex,nofollow\">\n");
   html_putf("<title>%s</title>\n", m.boxname);
+  if (aurora)
+  {
+    html_puts("<meta name=\"theme-color\" content=\"#4f46e5\">\n"
+              "<link rel=\"stylesheet\" href=\"/aurora.css\">\n"
+              "</head>\n<body class=\"aurora\"><div class=\"auth\">"
+              "<div class=\"box\">\n");
+    put_box_badge();
+    html_putf("<h1>%s</h1>\n<p><small>%s</small></p>\n", m.boxname, m.boxheader);
+  }
+  else
+  {
   html_puts("<style>:root{color-scheme:light dark}"
             "body{margin:0;padding:0 1rem;font:16px/1.5 system-ui,-apple-system,"
             "\"Segoe UI\",Roboto,Arial,sans-serif;background:#f4f6f9;"
@@ -1941,6 +2131,7 @@ void httpd::put_modern_error (char *phrase)
             "h1{color:#58a6ff}}</style>\n");
   html_puts("</head>\n<body><div class=\"box\">\n");
   html_putf("<h1>%s</h1>\n", m.boxname);
+  }
   if (status == 503)
   {
     html_puts("<p>");
@@ -1994,6 +2185,13 @@ void httpd::put_modern_error (char *phrase)
               "<small>An error occurred while processing your query."
               "</small></p>\n"
               "<p><a class=\"btn\" href=\"/\">Startseite / Home</a></p>\n");
+  }
+  if (aurora)
+  {
+    put_modern_legal_links();
+    html_puts("<p class=\"legal\"><small>" STD_BOXHEADER " " VNUMMER
+              "</small></p>\n</div></div></body></html>\n");
+    return;
   }
   html_puts("<p><small>" STD_BOXHEADER " " VNUMMER "</small></p>\n");
   html_puts("</div>\n");
@@ -2549,7 +2747,7 @@ void httpd::start_http (char *name)
       {
         if (httpsurface == 0)
         put_header(head);
-        if (httpsurface == HTTP_MODERN)
+        if (IS_MODERN(httpsurface))
           html_putf("<input type=\"checkbox\" id=\"wrap\" class=\"wraptgl\" checked>"
                     "<label for=\"wrap\" class=\"wraplbl\">%s</label>\n",
                     modern_de() ? "Zeilen umbrechen" : "Wrap lines");
@@ -2764,7 +2962,7 @@ void httpd::start_http (char *name)
       {
         if (httpsurface == 1)
           put_css_footer();
-        if (httpsurface == HTTP_MODERN)
+        if (IS_MODERN(httpsurface))
           put_modern_footer();
         html_putf("</body></html>");
       }

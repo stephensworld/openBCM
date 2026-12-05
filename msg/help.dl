@@ -329,7 +329,7 @@ Beispiel:       a h 1
 
 Intern ist der erweiterte Connect-Text unter "msg/cnew.<lang>" gespeichert.
 \\ALTER.HTTPSURFACE
-Syntax: Alter HTtpsurface [ 0 | 1 | 2 | 3 | 4 ]
+Syntax: Alter HTtpsurface [ 0 | 1 | 2 | 3 | 4 | 5 ]
 
 Legt das Aussehen der HTTP-Oberflaeche fest.
 
@@ -338,6 +338,7 @@ Legt das Aussehen der HTTP-Oberflaeche fest.
    2 -> aktiviert die schicke Oberflaeche ohne Frames aber mit CSS-Support
    3 -> aktiviert die schlichte Oberflaeche ohne Frames und ohne CSS-Support
    4 -> aktiviert die moderne Oberflaeche (Smartphone-tauglich, Dunkelmodus)
+   5 -> aktiviert das Design "Aurora" (modern, mit Symbolen und Verlaeufen)
 
 Beispiel:       a ht 0
 
@@ -1741,7 +1742,7 @@ Setzt die Vorgabe fuer Alter FHold.
 Siehe auch "Help Alter FHold"
 \\DEFHTTPSURFACE
 (Sysop, init.bcm, nur Linux/Win32)
-Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 ]
+Syntax: DEFHTTPSURFACE [ 0 | 1 | 2 | 3 | 4 ]
 (Vorgabe: 3)
 
 Mit dem Parameter DEFHTTPSURFACE kann der Sysop die Defaulteinstellung fuer
@@ -1750,6 +1751,7 @@ die HTTP-Oberflaeche der Mailbox auswaehlen:
   defhttps 1   schicke Oberflaeche ohne Frames und mit CSS-Support
   defhttps 2   einfache Oberflaeche ohne Frames und ohne CSS-Support
   defhttps 3   moderne Oberflaeche (responsive, Smartphone, Dunkelmodus)
+  defhttps 4   Design "Aurora" (Farben in http/aurora.css)
 
 Die moderne Oberflaeche wird ueber diese Dateien angepasst:
   http/modern.css       Farben und Aussehen (wird einmalig erzeugt)
