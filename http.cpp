@@ -51,6 +51,15 @@
 // internal number of the modern surface (user setting "a ht 4")
 #define HTTP_MODERN 3
 
+// Anmeldung per Formular (statt Passwortfenster des Browsers) ist aktiv,
+// wenn die moderne Oberflaeche Vorgabe ist und Cookies erlaubt sind.
+// Nur so funktioniert "Abmelden" zuverlaessig.
+void generate_legal_pages (void);
+static int modern_formlogin (void)
+{
+  return m.defhttpsurface == HTTP_MODERN && m.httpcookie;
+}
+
 //define this if you want files under bcm/http/ to be accessible without pw
 //increases possibility of security-hole in something world-open
 //#define FILES_WITHOUT_PW
@@ -85,6 +94,9 @@ private:
   long contentlength;
   char *content;
   int nocookie;
+  int logoutmark;      // cookie "<boxname>=-": user has logged out
+  int formlogin;       // login via form of the modern surface
+  int publicfile;      // file that is served without login
   int mimetype;
   int httpsurface;
 //  user_t uu;
@@ -114,6 +126,10 @@ private:
   void put_modern_error (char *phrase);
   void put_modern_sendform (char *to, char *lt, char *subj, char *read);
   void put_modern_createlogin (char *createlogin, char *createpw);
+  void put_modern_loginform (void);
+  void put_modern_legal_links (void);
+  void put_login_redirect (void);
+  void read_content (void);
 //  void postmsg (char *in, char *out, int outlen);
 };
 
@@ -504,6 +520,9 @@ void httpd::get_request (void)
   *cookie_login = 0;
   *cookie_pw = 0;
   nocookie = 0;
+  logoutmark = 0;
+  formlogin = 0;
+  publicfile = 0;
 //  referer[0]=0;
   mimetype = NONE;
   *uri = 0;
@@ -562,10 +581,9 @@ void httpd::get_request (void)
 #endif
   }
   if (! stricmp(uri, "/logout"))
-  {
-    status = 401;
+  { // Kopfzeilen erst noch lesen (Cookie), sonst setzt der Browser
+    // die Verbindung zurueck, weil ungelesene Daten anstehen
     logout = 1;
-    return;
   }
   if (! stricmp(uri, "/userlogin"))
   {
@@ -596,7 +614,8 @@ void httpd::get_request (void)
         && strncmp(uri, "/bread/", 7) && strncmp(uri, "/send?", 6)
         && strcmp(uri, "/send") && strcmp(uri, "/ask")
         && strcmp(uri, "/sendok") && strcmp(uri, "/askok")
-        && strcmp(uri, "/userlogin")
+        && strcmp(uri, "/userlogin") && strcmp(uri, "/mlogin")
+        && strcmp(uri, "/logout")
         && strcmp(uri, "/login") && strcmp(uri, "/command")
 #ifdef _GUEST
         && strcmp(uri, "/guestlogin")
@@ -614,7 +633,8 @@ void httpd::get_request (void)
         && strncmp(uri, "/bread/", 7) && strncmp(uri, "/send?", 6)
         && strcmp(uri, "/send") && strcmp(uri, "/ask")
         && strcmp(uri, "/sendok") && strcmp(uri, "/askok")
-        && strcmp(uri, "/userlogin")
+        && strcmp(uri, "/userlogin") && strcmp(uri, "/mlogin")
+        && strcmp(uri, "/logout")
 #ifdef _GUEST
         && strcmp(uri, "/guestlogin")
 #endif
@@ -637,7 +657,14 @@ void httpd::get_request (void)
         get_authorization(locinbuf, 0);
       }
       if (stristr(locinbuf, "Cookie") == locinbuf)
-        get_authorization(locinbuf, 1);
+      {
+        char mark[CALLEN+10];
+        snprintf(mark, sizeof(mark), "%s=-", m.boxname);
+        if (strstr(locinbuf, mark))
+          logoutmark = 1;
+        else
+          get_authorization(locinbuf, 1);
+      }
 /*      if (stristr(locinbuf, "Referer") == locinbuf)
         get_field(locinbuf, referer, sizeof(referer)); */
       if (stristr(locinbuf, "Host") == locinbuf)
@@ -647,6 +674,46 @@ void httpd::get_request (void)
     }
   }
   while (*locinbuf);
+  if (logout)
+  {
+    status = 401;
+    return;
+  }
+  // Impressum, Datenschutz, Stylesheet und Symbole sind ohne Anmeldung
+  // abrufbar (muessen auch auf der Anmeldeseite erreichbar sein)
+  if (*file && (! strcmp(file, "http/imprint.html")
+                || ! strcmp(file, "http/privacy.html")
+                || ! strcmp(file, "http/modern.css")
+                || ! strcmp(file, "http/favicon.png")
+                || ! strcmp(file, "http/logo.gif")))
+  {
+    publicfile = 1;
+    return;
+  }
+  if (modern_formlogin())
+  {
+    if (! stricmp(uri, "/mlogin") && method == POST
+        && contentlength > 0 && contentlength < 1000)
+    { // Anmeldung ueber das Formular der modernen Oberflaeche
+      read_content();
+      formlogin = 1;
+      *cookie_login = *cookie_pw = 0;
+      get_postarea("lcall=", login, CALLEN);
+      get_postarea("lpw=", pw, NAMELEN);
+      cut_blanktab(login);
+      strupr(login);
+      if (! *login || ! *pw)
+      {
+        status = 401;
+        return;
+      }
+    }
+    else if (logoutmark)
+    { // nach dem Abmelden eine im Browser gespeicherte
+      // Basic-Anmeldung nicht mehr akzeptieren
+      *login = *pw = 0;
+    }
+  }
 #ifdef _GUEST
   if (m.httpguestfirst || guestlogin)
   {
@@ -719,6 +786,34 @@ void httpd::get_request (void)
 #endif
   b->charset = 1;
   //get_ttycharset(login) ..
+  if (contentlength && ! content)
+  {
+    read_content();
+  }
+  else if (method == POST && ! content)
+  {
+    status = 400;
+    return;
+  }
+  locuri = strchr(uri, '?');
+  if (locuri)
+  {
+    if (! content)
+    {
+      *locuri = 0;
+      content = locuri + 1;
+    }
+  }
+//  form_referer();
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::read_content (void)
+//*************************************************************************
+//
+//*************************************************************************
+{
   if (contentlength)
   {
     long l;
@@ -737,21 +832,6 @@ void httpd::get_request (void)
     for (l = 1; l < contentlength; l++) content[l] = getv();
     content[l] = 0;
   }
-  else if (method == POST)
-  {
-    status = 400;
-    return;
-  }
-  locuri = strchr(uri, '?');
-  if (locuri)
-  {
-    if (! content)
-    {
-      *locuri = 0;
-      content = locuri + 1;
-    }
-  }
-//  form_referer();
 }
 
 /*---------------------------------------------------------------------------*/
@@ -867,7 +947,14 @@ void httpd::put_header (char *title)
   html_putf("HTTP/1.0 %d %s\n", status, st_tab[st].phrase);
   html_putf("Date: %s\n", ht_time(ad_time()));
   html_putf("Server: " STD_BOXHEADER "/" VNUMMER "\n");
-  if (status == 401)
+  if (status == 401 && modern_formlogin())
+  { // eigene Anmeldeseite statt Passwortfenster des Browsers;
+    // nach dem Abmelden merkt sich ein Sitzungs-Cookie den Zustand
+    if (logout || logoutmark)
+      html_putf("Set-Cookie: %s=-; path=/; HttpOnly; SameSite=Lax\n",
+                m.boxname);
+  }
+  else if (status == 401)
   {
     if (strcmp(uri, "/logout"))
       html_putf("WWW-Authenticate: Basic realm=\"%s\"\n", m.boxname);
@@ -880,7 +967,7 @@ void httpd::put_header (char *title)
   else if (status == 200 && ! strcmp(uri, "/") && *pw && ! nocookie
            && m.httpcookie)
        {
-         html_putf("Set-Cookie: %s=%s; path=/; expires=%s;\n",
+         html_putf("Set-Cookie: %s=%s; path=/; expires=%s; HttpOnly; SameSite=Lax\n",
                    m.boxname, userpass, ht_time(ad_time() + MAXAGE));
 //         html_putf("Set-Cookie: %s=%s; path=/; expires=%s;",
 //                     m.boxname, userpass, ht_time(ad_time() + MAXAGE));
@@ -1480,6 +1567,7 @@ void httpd::generate_modern_css (void)
   FILE *cssfile;
   int i;
 
+  generate_legal_pages();
   if (http_file_exists("http/modern.css")) return;
   cssfile = s_fopen("http/modern.css", "sat");
   if (! cssfile) return;
@@ -1627,6 +1715,57 @@ void httpd::put_modern_homepage (void)
     s_fclose(f);
   }
 
+  // Bestehende Menuedatei der klassischen CSS-Ansicht (http/webmenu.<sprache>)
+  // ebenfalls anzeigen: alle Links daraus uebernehmen
+  {
+    char fname[30];
+    char *a, *e, *p;
+    int head = 0;
+
+    snprintf(fname, sizeof(fname), "http/webmenu.%s", ms(m_helpext));
+    strlwr(fname);
+    f = s_fopen(fname, "lrt");
+    if (! f) f = s_fopen("http/webmenu.gb", "lrt");
+    if (! f) f = s_fopen("http/webmenu.dl", "lrt");
+    if (f)
+    {
+      static char wm[4096];
+      int n = fread(wm, 1, sizeof(wm) - 1, f);
+      wm[n > 0 ? n : 0] = 0;
+      for (p = wm; *p; p++)
+        if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
+      {
+        p = wm;
+        while ((a = stristr(p, "<a ")) != NULL
+               && (e = stristr(a, "</a>")) != NULL)
+        {
+          e += 4;
+          if (! head)
+          {
+            html_putf("<h3>%s</h3>\n", LNG("Weitere", "More"));
+            head = 1;
+          }
+          char c = *e;
+          *e = 0;
+          // "&nbsp;" am Anfang des Linktextes entfernen
+          char *gt = strchr(a, '>');
+          if (gt && ! strncmp(gt + 1, "&nbsp;", 6))
+          {
+            *(gt + 1) = 0;
+            html_puts(a);
+            html_puts(gt + 7);
+          }
+          else
+            html_puts(a);
+          html_puts("\n");
+          *e = c;
+          p = e;
+        }
+      }
+      s_fclose(f);
+    }
+  }
+
   html_putf("<h3>%s</h3>\n", LNG("Konto", "Account"));
 #ifdef _GUEST
   if (guest)
@@ -1728,11 +1867,9 @@ void httpd::put_modern_footer (void)
                   "merkt sich nur dein Browser bis zum Schlie&szlig;en.",
                   "This mailbox does not set any cookies. Only your browser "
                   "remembers the login until it is closed."));
-  html_puts("</p>\n");
-  if (http_file_exists("http/privacy.html"))
-    html_putf("<p><a href=\"/privacy.html\">%s</a></p>\n",
-              LNG("Datenschutzerkl&auml;rung", "Privacy policy"));
-  html_puts("</details>\n</footer>\n");
+  html_puts("</p>\n</details>\n");
+  put_modern_legal_links();
+  html_puts("</footer>\n");
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1764,6 +1901,15 @@ void httpd::put_modern_error (char *phrase)
             "background:#1f6feb;color:#fff;text-decoration:none;"
             "font-weight:600}"
             "small{color:#5b6474}"
+            "label{display:grid;gap:.2rem;margin:.6rem 0;font-weight:600}"
+            "input{font:inherit;padding:.55rem .7rem;border:1px solid #d9dee7;"
+            "border-radius:10px;background:inherit;color:inherit}"
+            "button{font:inherit;font-weight:600;padding:.6rem 1.1rem;border:0;"
+            "border-radius:10px;background:#1f6feb;color:#fff;cursor:pointer;"
+            "margin-top:.4rem}"
+            ".err{color:#cf222e}.ok{color:#1a7f37}"
+            ".legal{max-width:34rem;margin:-2rem auto 2rem;text-align:center;"
+            "font-size:.9rem}.legal a{color:#5b6474}"
             "@media(prefers-color-scheme:dark){body{background:#0d1117;"
             "color:#e6edf3}.box{background:#161b22;border-color:#30363d}"
             "h1{color:#58a6ff}}</style>\n");
@@ -1775,6 +1921,12 @@ void httpd::put_modern_error (char *phrase)
     html_putf(ms(m_maintenance), m.boxname);
     html_puts("</p>\n");
   }
+  else if (logout && modern_formlogin())
+  {
+    html_puts("<p class=\"ok\"><b>Du bist abgemeldet.</b><br>"
+              "<small>You are logged out.</small></p>\n");
+    put_modern_loginform();
+  }
   else if (logout)
   {
     html_puts("<p><b>Abgemeldet.</b> Das Anmelde-Cookie wurde gel&ouml;scht. "
@@ -1784,6 +1936,13 @@ void httpd::put_modern_error (char *phrase)
               "Close all browser windows so the browser forgets the "
               "login as well.</small></p>\n");
     html_puts("<p><a class=\"btn\" href=\"/\">Neu anmelden / Log in</a></p>\n");
+  }
+  else if (status == 401 && modern_formlogin())
+  {
+    if (formlogin)
+      html_puts("<p class=\"err\"><b>Rufzeichen oder Passwort falsch.</b><br>"
+                "<small>Wrong callsign or password.</small></p>\n");
+    put_modern_loginform();
   }
   else if (status == 401)
   {
@@ -1815,7 +1974,9 @@ void httpd::put_modern_error (char *phrase)
               "<p><a class=\"btn\" href=\"/\">Startseite / Home</a></p>\n");
   }
   html_puts("<p><small>" STD_BOXHEADER " " VNUMMER "</small></p>\n");
-  html_puts("</div></body></html>\n");
+  html_puts("</div>\n");
+  put_modern_legal_links();
+  html_puts("</body></html>\n");
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1894,6 +2055,286 @@ void httpd::put_modern_createlogin (char *createlogin, char *createpw)
   html_puts("\"></label>\n<div class=\"actions\">");
   html_putf("<button type=\"submit\">%s</button></div>\n</form>\n",
             LNG("Anlegen", "Create"));
+}
+
+/*---------------------------------------------------------------------------*/
+
+static void base64enc (const char *in, char *out, int maxlen)
+//*************************************************************************
+//
+// Base64-Kodierung (fuer das Anmelde-Cookie)
+//
+//*************************************************************************
+{
+  static const char tab[] =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  int len = strlen(in);
+  int i, o = 0;
+  unsigned v;
+
+  for (i = 0; i < len && o + 5 < maxlen; i += 3)
+  {
+    v = ((unsigned char) in[i]) << 16;
+    if (i + 1 < len) v |= ((unsigned char) in[i + 1]) << 8;
+    if (i + 2 < len) v |= ((unsigned char) in[i + 2]);
+    out[o++] = tab[(v >> 18) & 63];
+    out[o++] = tab[(v >> 12) & 63];
+    out[o++] = (i + 1 < len) ? tab[(v >> 6) & 63] : '=';
+    out[o++] = (i + 2 < len) ? tab[v & 63] : '=';
+  }
+  out[o] = 0;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_login_redirect (void)
+//*************************************************************************
+//
+// Nach erfolgreicher Formular-Anmeldung: Cookie setzen, zur Startseite
+//
+//*************************************************************************
+{
+  char lp[CALLEN + NAMELEN + 3];
+
+  snprintf(lp, sizeof(lp), "%s:%s", login, pw);
+  base64enc(lp, userpass, sizeof(userpass));
+  html_putf("HTTP/1.0 303 See Other\n");
+  html_putf("Date: %s\n", ht_time(ad_time()));
+  html_putf("Server: " STD_BOXHEADER "/" VNUMMER "\n");
+  html_putf("Set-Cookie: %s=%s; path=/; expires=%s; HttpOnly; SameSite=Lax\n",
+            m.boxname, userpass, ht_time(ad_time() + MAXAGE));
+  html_putf("Location: /\nContent-type: text/html\n\n");
+  html_putf("<a href=\"/\">%s</a>\n", m.boxname);
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_loginform (void)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  char guestpw_[NAMELEN+5];
+
+  html_puts("<form method=\"post\" action=\"/mlogin\">\n"
+            "<label>Rufzeichen / Callsign<input name=\"lcall\" "
+            "autocomplete=\"username\" autocapitalize=\"characters\" "
+            "spellcheck=\"false\" maxlength=\"9\" required autofocus></label>\n"
+            "<label>Passwort / Password<input name=\"lpw\" type=\"password\" "
+            "autocomplete=\"current-password\" maxlength=\"20\" required>"
+            "</label>\n<button type=\"submit\">Anmelden / Log in</button>\n"
+            "</form>\n");
+#ifdef _GUEST
+  if (strcmp(m.guestcall, "OFF"))
+  {
+    get_ttypw(m.guestcall, guestpw_);
+    if (strlen(guestpw_) > 1)
+      html_putf("<p><small>Gastzugang (nur lesen) / guest access (read "
+                "only): <b>%s</b> / <b>%s</b></small></p>\n",
+                m.guestcall, guestpw_);
+  }
+#else
+  (void) guestpw_;
+#endif
+}
+
+/*---------------------------------------------------------------------------*/
+
+static int webmenu_legal_url (const char *kw1, const char *kw2,
+                              char *out, int max)
+//*************************************************************************
+//
+// Sucht in http/webmenu.* (Menue der klassischen Ansicht) einen Link,
+// dessen Text kw1 oder kw2 enthaelt, und liefert dessen Adresse.
+// So werden bereits eingerichtete Impressum-/Datenschutz-Links
+// automatisch auch in der modernen Ansicht verwendet.
+//
+//*************************************************************************
+{
+  static const char *files[] = { "http/webmenu.dl", "http/webmenu.gb", NULL };
+  static char buf[4096];
+  FILE *f;
+  int i, n;
+  char *a, *e, *h, *q, *t;
+
+  for (i = 0; files[i]; i++)
+  {
+    f = s_fopen((char *) files[i], "lrt");
+    if (! f) continue;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    s_fclose(f);
+    buf[n > 0 ? n : 0] = 0;
+    for (a = buf; *a; a++)
+      if (*a == '\r' || *a == '\n' || *a == '\t') *a = ' ';
+    a = buf;
+    while ((a = stristr(a, "<a ")) != NULL)
+    {
+      e = stristr(a, "</a>");
+      if (! e) break;
+      t = strchr(a, '>');
+      h = stristr(a, "href=");
+      if (t && t < e && h && h < t)
+      {
+        *e = 0;
+        if (stristr(t, (char *) kw1) || stristr(t, (char *) kw2))
+        {
+          h += 5;
+          if (*h == '"' || *h == '\'') h++;
+          for (q = h; *q && *q != '"' && *q != '\'' && *q != ' '
+                      && *q != '>'; q++);
+          if (q - h > 0 && q - h < max)
+          {
+            memcpy(out, h, q - h);
+            out[q - h] = 0;
+            return 1;
+          }
+        }
+        *e = '<';
+      }
+      a = e + 4;
+    }
+  }
+  return 0;
+}
+
+static void legal_url (int privacy, char *out, int max)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  char *cfg = privacy ? m.httpprivacy : m.httpimprint;
+
+  if (*cfg)
+  {
+    snprintf(out, max, "%s", cfg);
+    return;
+  }
+  if (privacy ? webmenu_legal_url("datenschutz", "privacy", out, max)
+              : webmenu_legal_url("impressum", "imprint", out, max))
+    return;
+  snprintf(out, max, "%s", privacy ? "/privacy.html" : "/imprint.html");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_modern_legal_links (void)
+//*************************************************************************
+//
+// Impressum und Datenschutz, auf jeder Seite sichtbar
+//
+//*************************************************************************
+{
+  char url[200];
+
+  legal_url(0, url, sizeof(url));
+  html_puts("<nav class=\"legal\"><a href=\"");
+  html_putesc(url);
+  html_puts("\">Impressum / Imprint</a> &middot; <a href=\"");
+  legal_url(1, url, sizeof(url));
+  html_putesc(url);
+  html_puts("\">Datenschutz / Privacy</a></nav>\n");
+}
+
+/*---------------------------------------------------------------------------*/
+
+static void generate_legal_page (const char *fname, const char *title,
+                                 const char **body)
+//*************************************************************************
+//
+// Erzeugt eine Vorlage fuer Impressum/Datenschutz, falls nicht vorhanden.
+// Der Sysop muss die Vorlage anpassen; sie wird nie ueberschrieben.
+//
+//*************************************************************************
+{
+  FILE *f;
+  int i;
+
+  if (http_file_exists(fname)) return;
+  f = s_fopen((char *) fname, "sat");
+  if (! f) return;
+  fprintf(f, "<!DOCTYPE html>\n<html lang=\"de\"><head>"
+             "<meta charset=\"iso-8859-1\">\n"
+             "<meta name=\"viewport\" content=\"width=device-width, "
+             "initial-scale=1\">\n<title>%s - %s</title>\n"
+             "<link rel=\"stylesheet\" href=\"/modern.css\">\n"
+             "</head><body class=\"modern\">\n"
+             "<header class=\"bar\"><a class=\"brand\" href=\"/\"><b>%s</b>"
+             "</a></header>\n<div class=\"layout\"><main class=\"card\">\n",
+             m.boxname, title, m.boxname);
+  for (i = 0; body[i]; i++)
+    fprintf(f, body[i], m.boxname, m.sysopcall);
+  fprintf(f, "<p><a href=\"/\">&larr; %s</a></p>\n</main></div>\n"
+             "<footer class=\"foot\"><nav class=\"legal\">"
+             "<a href=\"/imprint.html\">Impressum / Imprint</a> &middot; "
+             "<a href=\"/privacy.html\">Datenschutz / Privacy</a></nav>"
+             "</footer>\n</body></html>\n", m.boxname);
+  s_fclose(f);
+  trace(report, "generate_legal", "template %s created, please edit", fname);
+}
+
+/*---------------------------------------------------------------------------*/
+
+void generate_legal_pages (void)
+//*************************************************************************
+//
+//*************************************************************************
+{
+  // jede Zeile wird mit fprintf(boxname, sysopcall) ausgegeben
+  static const char *imprint[] =
+  {
+    "<!-- VORLAGE: bitte vom Sysop ausfuellen (http/imprint.html) -->\n",
+    "<h1>Impressum</h1>\n",
+    "<p><b>Angaben gem&auml;&szlig; &sect; 5 DDG</b></p>\n",
+    "<p>Vorname Name (Sysop %.0s%s)<br>Stra&szlig;e Hausnummer<br>"
+    "PLZ Ort<br>Land</p>\n",
+    "<p>E-Mail: name@example.org</p>\n",
+    "<p>Packet Radio Mailbox %s, betrieben als Amateurfunkstelle "
+    "(nicht kommerziell). Sysop: %s</p>\n",
+    "<h2>Imprint</h2>\n<p>Responsible for this mailbox: see above.</p>\n",
+    NULL
+  };
+  static const char *privacy[] =
+  {
+    "<!-- VORLAGE: bitte vom Sysop pruefen und ergaenzen "
+    "(http/privacy.html) -->\n",
+    "<h1>Datenschutzerkl&auml;rung</h1>\n",
+    "<h2>Verantwortlicher</h2>\n<p>Siehe <a href=\"/imprint.html\">"
+    "Impressum</a> (Mailbox %s, Sysop %s).</p>\n",
+    "<h2>Welche Daten verarbeitet werden</h2>\n<ul>\n"
+    "<li><b>Anmeldung:</b> Rufzeichen und Passwort, um den Zugang zu "
+    "pr&uuml;fen.</li>\n",
+    "<li><b>Protokolle:</b> Die Mailbox speichert Rufzeichen, Zeitpunkt "
+    "und IP-Adresse von Anmeldungen in ihren Protokolldateien, um den "
+    "Betrieb und die Sicherheit zu gew&auml;hrleisten "
+    "(Art. 6 Abs. 1 lit. f DSGVO). Speicherdauer: [vom Sysop "
+    "eintragen].</li>\n",
+    "<li><b>Nachrichten:</b> Geschriebene Nachrichten werden in der "
+    "Mailbox gespeichert und im Packet-Radio-Netz an andere Mailboxen "
+    "weitergeleitet. Bulletins sind &ouml;ffentlich lesbar. Amateurfunk "
+    "darf nicht verschl&uuml;sselt werden.</li>\n</ul>\n",
+    "<h2>Cookies</h2>\n<p>Es wird nur ein technisch notwendiges "
+    "Anmelde-Cookie gesetzt (&sect; 25 Abs. 2 TDDDG). Es gibt keine "
+    "Tracking-, Statistik- oder Werbe-Cookies und keine Inhalte von "
+    "Drittanbietern.</p>\n",
+    "<h2>Deine Rechte</h2>\n<p>Du hast das Recht auf Auskunft, "
+    "Berichtigung, L&ouml;schung, Einschr&auml;nkung der Verarbeitung, "
+    "Widerspruch und Daten&uuml;bertragbarkeit sowie das Recht auf "
+    "Beschwerde bei einer Datenschutz-Aufsichtsbeh&ouml;rde.</p>\n",
+    "<h2>Privacy (English)</h2>\n<p>The mailbox processes callsign, "
+    "password, login time and IP address for access control and "
+    "security, stores messages and forwards them in the packet radio "
+    "network. Only a strictly necessary login cookie is used.</p>\n",
+    NULL
+  };
+
+  char url[200];
+
+  legal_url(0, url, sizeof(url));
+  if (! strcmp(url, "/imprint.html"))
+    generate_legal_page("http/imprint.html", "Impressum", imprint);
+  legal_url(1, url, sizeof(url));
+  if (! strcmp(url, "/privacy.html"))
+    generate_legal_page("http/privacy.html", "Datenschutz", privacy);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -2003,6 +2444,11 @@ void httpd::start_http (char *name)
   generate_css();
   generate_modern_css();
   get_request();
+  if (status == 200 && formlogin)
+  {
+    put_login_redirect();
+    return;
+  }
   if (status == 200 && method != HEAD)
   {
     if (*file)
@@ -2079,7 +2525,7 @@ void httpd::start_http (char *name)
         if (httpsurface == 0)
         put_header(head);
         if (httpsurface == HTTP_MODERN)
-          html_putf("<input type=\"checkbox\" id=\"wrap\" class=\"wraptgl\">"
+          html_putf("<input type=\"checkbox\" id=\"wrap\" class=\"wraptgl\" checked>"
                     "<label for=\"wrap\" class=\"wraplbl\">%s</label>\n",
                     modern_de() ? "Zeilen umbrechen" : "Wrap lines");
         html_putf("<pre class=\"textfeld\">");

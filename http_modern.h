@@ -137,7 +137,9 @@ static const char *modern_css_default[] =
 "  color: var(--muted); font-size: .85rem; }\n"
 ".foot a { color: var(--muted); }\n"
 ".foot details { margin-top: .5rem; }\n"
-".foot summary { cursor: pointer; }\n",
+".foot summary { cursor: pointer; }\n"
+".legal { margin-top: .6rem; font-size: .9rem; }\n"
+".legal a { color: var(--muted); }\n",
 "/* Smartphone */\n"
 "@media (max-width: 800px) {\n"
 "  .burger { display: block; }\n"

@@ -23,6 +23,10 @@ bleiben unverändert erhalten und sind jederzeit wählbar.
 * Befehlszeile mit Schnellzugriffen, übersichtliches Senden-Formular
 * Schalter „Zeilen umbrechen“ für lange Ausgaben
 * deutsch oder englisch, je nach Sprache des Benutzers (`a sp`)
+* eigene Anmeldeseite (Rufzeichen + Passwort) statt des Passwortfensters
+  des Browsers, dadurch funktioniert „Abmelden“ zuverlässig
+* Impressum und Datenschutz sind auf jeder Seite verlinkt, auch auf der
+  Anmeldeseite und ohne Anmeldung abrufbar
 * Benutzer wechseln selbst über das Menü („Klassische Ansicht“) bzw. in den
   alten Ansichten über „modern view“
 
@@ -33,7 +37,21 @@ In `init.bcm`:
 ```
 defhttpsurface 3   ; Standard für alle, die nichts gewählt haben
 httpcookie 1       ; 1 = Anmelde-Cookie setzen, 0 = gar keine Cookies
+httpimprint        ; Adresse des Impressums (leer = automatisch)
+httpprivacy        ; Adresse der Datenschutzerklaerung (leer = automatisch)
 ```
+
+Impressum und Datenschutz: Ist `httpimprint`/`httpprivacy` leer, übernimmt
+die Box die Links aus dem bisherigen Menü `http/webmenu.dl`/`.gb`, deren Text
+„Impressum“ bzw. „Datenschutz“ enthält. Gibt es dort keine, legt sie
+Vorlagen `http/imprint.html` und `http/privacy.html` an, die der Sysop
+ausfüllen muss. Diese beiden Dateien sind ohne Anmeldung abrufbar.
+
+Anmeldung: Bei `defhttpsurface 3` und `httpcookie 1` erscheint eine eigene
+Anmeldeseite. Nach dem Abmelden merkt sich ein Sitzungs-Cookie (Wert `-`)
+den abgemeldeten Zustand, damit eine im Browser gespeicherte alte Anmeldung
+nicht wieder greift. Mit `httpcookie 0` bleibt es beim Passwortfenster des
+Browsers; Abmelden geht dann nur durch Schließen des Browsers.
 
 Dateien im Verzeichnis `http/` (alle optional):
 
@@ -42,7 +60,8 @@ Dateien im Verzeichnis `http/` (alle optional):
 | `modern.css` | Farben und Aussehen. Wird beim ersten Aufruf erzeugt und danach nie überschrieben. Oben stehen die Farbvariablen (`--accent` usw.). Löschen stellt die Vorgabe wieder her. |
 | `modernmenu.txt` | eigene Menüpunkte, eine Zeile `Bezeichnung\|Adresse`, `== Titel` beginnt eine Gruppe. Beispiel in `beispiel-http/`. |
 | `modernhome.html` | eigener Text auf der Startseite |
-| `privacy.html` | eigene Datenschutzerklärung, wird in der Fußzeile verlinkt |
+| `imprint.html`, `privacy.html` | Impressum und Datenschutzerklärung (Vorlagen werden erzeugt, falls nichts anderes eingestellt ist) |
+| `webmenu.dl`, `webmenu.gb` | Menü der klassischen Ansicht; die Links daraus erscheinen auch in der modernen Ansicht unter „Weitere“ |
 | `logo.gif`, `favicon.png` | Logo in der Kopfleiste bzw. Symbol für Browser und Home-Bildschirm |
 
 ## Cookies und Datenschutz
@@ -88,6 +107,11 @@ The classic surfaces stay unchanged and can still be selected.
 * Sysop: `defhttpsurface 3` in `init.bcm` makes it the default
   (new installations use it automatically).
 * `httpcookie 0` disables the login cookie completely.
+* Own login page, so logging out works reliably.
+* Imprint and privacy links on every page (also before login):
+  `httpimprint` / `httpprivacy` in `init.bcm`, otherwise links from
+  `http/webmenu.*`, otherwise generated templates `http/imprint.html`,
+  `http/privacy.html`.
 * Customise via `http/modern.css`, `http/modernmenu.txt`,
   `http/modernhome.html`, `http/privacy.html`, `http/logo.gif`,
   `http/favicon.png`.

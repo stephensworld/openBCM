@@ -90,7 +90,7 @@ static char *beftab[]=
     "NOUNKNOWNROUTE", "ASKLOGIN", "SMOOTHHEADER", "SFONLY", "M_FILTER",
     "OLDUMAIL", "LTQUERY", "DEFSTATUS", "TELLMODE", "NOPOPSMTP", "HTTPACCOUNT",
     "DEFHTTPSURFACE", "HTTPGUESTFIRST", "HTTPTTYPW", "HTTPSHOWSYSOPCALL",
-    "HTTPROBOTS", "UNSECURETTYPW", "HTTPCOOKIE",
+    "HTTPROBOTS", "UNSECURETTYPW", "HTTPCOOKIE", "HTTPIMPRINT", "HTTPPRIVACY",
     "HOLDTIME", "DEFREA", "DEFHOLD",
 #ifdef HB9EAS_DEBUG
     "HB9EAS_DEBUG",
@@ -181,7 +181,7 @@ static enum befnum
     nounknownroute, asklogin, smoothheader, sfonly, m_filter,
     oldumail, ltquery, defstatus, tellmode, nopopsmtp, httpaccount,
     defhttpsurface, httpguestfirst, httpttypw, httpshowsysopcall,
-    httprobots, unsecurettypw, httpcookie,
+    httprobots, unsecurettypw, httpcookie, httpimprint, httpprivacy,
     holdtime, defrea, defhold
 #ifdef HB9EAS_DEBUG
     ,hb9eas_debug
@@ -374,6 +374,16 @@ int mbinitbef (char *befbuf, handle inifile)
              m.httpcookie = atoi(befbuf);
              if (m.httpcookie > 1) m.httpcookie = 1;
              if (m.httpcookie < 0) m.httpcookie = 0;
+           } break;
+      case httpimprint:
+           {
+             cut_blanktab(befbuf);
+             safe_strcpy(m.httpimprint, befbuf);
+           } break;
+      case httpprivacy:
+           {
+             cut_blanktab(befbuf);
+             safe_strcpy(m.httpprivacy, befbuf);
            } break;
       case httprobots:
            {
@@ -1051,6 +1061,8 @@ void mbinit (void)
   m.httprobots = 1;      // 0=http robots access denied, 1=allowed
   m.httpcookie = 1;      // 0=kein Login-Cookie (nur HTTP-Basic-Auth)
                          // 1=Login-Cookie (technisch notwendig)
+  *m.httpimprint = 0;    // leer = eingebaute Seite http/imprint.html
+  *m.httpprivacy = 0;    // leer = eingebaute Seite http/privacy.html
   m.unsecurettypw = 0;   // 0=nur Sysop und User mit bereits gesetztem TTYPW
                          //   kann TTYPW aendern
                          // 1=wie 0, User mit PWOK koennen ebenfalls aendern
@@ -1327,6 +1339,8 @@ void mbparsave (void)
     fprintf(f, "httpshowsysopcall %d\n", m.httpshowsysopcall);
     fprintf(f, "httprobots %d\n", m.httprobots);
     fprintf(f, "httpcookie %d\n", m.httpcookie);
+    fprintf(f, "httpimprint %s\n", m.httpimprint);
+    fprintf(f, "httpprivacy %s\n", m.httpprivacy);
     fprintf(f, "unsecurettypw %d\n", m.unsecurettypw);
 #ifdef INETMAILGATE
     fprintf(f, "internetmailgate %s\n", m.internetmailgate);

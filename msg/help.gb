@@ -2927,6 +2927,13 @@ With 1 the mailbox sets a strictly necessary login cookie after login
 (no consent required, a notice is shown in the footer of the modern
 surface). With 0 no cookie is set at all; the browser then remembers the
 login only until it is closed.
+\HTTPIMPRINT
+(only sysop, init.bcm, only Linux/Win32)
+Syntax: HTTPIMPRINT [<url>]   or   HTTPPRIVACY [<url>]
+
+URL of the imprint / privacy policy linked on every page of the modern
+surface. Empty: matching links from http/webmenu.* are used, otherwise the
+templates http/imprint.html / http/privacy.html (created, must be edited).
 \HTTPGUESTFIRST
 (only sysop, init.bcm, only Linux/Win32)
 Syntax: HTTPGUESTFIRST [ 0 | 1 ]

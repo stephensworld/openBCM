@@ -1072,6 +1072,8 @@ typedef struct mailpara_t
   unsigned httpshowsysopcall;
   unsigned httprobots;
   unsigned httpcookie;
+  char     httpimprint[120];        // Adresse Impressum (leer = eingebaut)
+  char     httpprivacy[120];        // Adresse Datenschutz (leer = eingebaut)
   unsigned unsecurettypw;
 #ifdef INETMAILGATE
   char     internetmailgate[CALLEN+1];

@@ -3237,6 +3237,14 @@ Mit 1 setzt die Mailbox nach der Anmeldung ein technisch notwendiges
 Anmelde-Cookie (keine Einwilligung noetig, Hinweis steht in der Fusszeile
 der modernen Oberflaeche). Mit 0 wird gar kein Cookie gesetzt; der Browser
 merkt sich die Anmeldung dann nur bis zum Schliessen.
+\HTTPIMPRINT
+(Sysop, init.bcm, nur Linux/Win32)
+Syntax: HTTPIMPRINT [<Adresse>]   bzw.   HTTPPRIVACY [<Adresse>]
+
+Adresse (URL) von Impressum bzw. Datenschutzerklaerung, die in der modernen
+Oberflaeche auf jeder Seite verlinkt werden. Leer: es werden passende Links
+aus http/webmenu.* uebernommen, sonst die Vorlagen http/imprint.html bzw.
+http/privacy.html (werden erzeugt und muessen ausgefuellt werden).
 \HTTPGUESTFIRST
 (Sysop, init.bcm, nur Linux/Win32)
 Syntax: HTTPGUESTFIRST [ 0 | 1 ]
