@@ -920,7 +920,6 @@ void httpd::put_design_links (const char *target, int rows)
   {
     { 6, "Klar", "Klar" }, { 5, "Aurora", "Aurora" },
     { 4, "Schlicht", "Simple" }, { 2, "Klassisch", "Classic" },
-    { 1, "Frames", "Frames" }, { 3, "Nur Text", "Text only" },
     { 0, NULL, NULL }
   };
   int i;
