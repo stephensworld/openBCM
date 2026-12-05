@@ -1,5 +1,8 @@
 # Moderne Weboberfläche für OpenBCM
 
+**Live ausprobieren:** Die Oberfläche läuft auf der Mailbox DB0FFL unter
+<https://db0ffl.de/> und kann dort als Gast ohne Anmeldung getestet werden.
+
 *(English version below)*
 
 Die eingebaute HTTP-Oberfläche der Mailbox (Port `http_port`, Vorgabe 8080)

@@ -8,6 +8,9 @@ Details, Einstellungen und Screenshots: doc/modern-web/README.md
 This fork adds a modern, mobile friendly web surface to the built-in HTTP
 interface; the classic surfaces are kept. See doc/modern-web/README.md
 
+Live ausprobieren / try it live: https://db0ffl.de/ (Mailbox DB0FFL,
+Lesen als Gast ohne Anmeldung / read as guest without login)
+
 openBCM <= 2.x (1.xx)
 ======================
 
