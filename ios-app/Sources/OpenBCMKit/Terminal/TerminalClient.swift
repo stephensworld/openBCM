@@ -98,7 +98,7 @@ public final class TerminalClient: MailboxService {
             // Digipeaters make answers slow; give them time.
             loginTimeout: 60 + 30 * Double(path.count), responseTimeout: 90 + 30 * Double(path.count))
         let session = TerminalSession(configuration: configuration) {
-            #if canImport(Network)
+            #if canImport(Darwin)
             return AX25Stream(configuration: link, channel: AXUDPChannel(host: host, port: port, localPort: localPort))
             #else
             _ = (link, port, localPort)

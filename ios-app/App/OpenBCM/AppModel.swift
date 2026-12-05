@@ -285,6 +285,13 @@ final class AppModel {
         }
     }
 
+    /// Ends the mailbox's own link before the editor tests a connection,
+    /// so that both do not need the same local UDP port at once.
+    func releaseLink(of id: UUID) async {
+        guard let open = terminals.removeValue(forKey: id) else { return }
+        await open.client.disconnect()
+    }
+
     /// Ends a link made for the editor's connection test.
     func closeTestLink(_ service: any MailboxService) async {
         await (service as? TerminalClient)?.disconnect()

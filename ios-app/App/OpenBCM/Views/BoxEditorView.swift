@@ -105,7 +105,7 @@ struct BoxEditorView: View {
 
     @ViewBuilder private var webSections: some View {
         Section {
-            TextField("Adresse, z. B. db0abc.de oder 44.1.2.3", text: $address)
+            LabeledField("Adresse der Mailbox") { TextField("z. B. db0abc.de oder 44.1.2.3", text: $address) }
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
@@ -115,7 +115,7 @@ struct BoxEditorView: View {
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.trailing)
             }
-            TextField("Name, z. B. DB0FFL", text: $name)
+            LabeledField("Name in der App") { TextField("z. B. DB0FFL", text: $name) }
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
         } header: {
@@ -127,11 +127,11 @@ struct BoxEditorView: View {
         Section {
             Toggle("Als Gast lesen", isOn: $guest)
             if !guest {
-                TextField("Rufzeichen", text: $callsign)
+                LabeledField("Rufzeichen") { TextField("z. B. DL1ABC", text: $callsign) }
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .textContentType(.username)
-                SecureField("Passwort", text: $password)
+                LabeledField("Passwort") { SecureField("TTY-Passwort", text: $password) }
                     .textContentType(.password)
             }
         } header: {
@@ -149,20 +149,20 @@ struct BoxEditorView: View {
 
     @ViewBuilder private var axudpSections: some View {
         Section {
-            TextField("Rufzeichen der Mailbox, z. B. DB0FFL", text: $mailboxCallsign)
+            LabeledField("Rufzeichen der Mailbox") { TextField("z. B. DB0FFL oder DB0FFL-8", text: $mailboxCallsign) }
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-            TextField("Name (freiwillig)", text: $name)
+            LabeledField("Name in der App (freiwillig)") { TextField("z. B. DB0FFL Funk", text: $name) }
                 .autocorrectionDisabled()
         } header: {
             Text("Mailbox")
         }
 
         Section {
-            TextField("Rufzeichen mit SSID, z. B. DL1ABC-7", text: $ownCallsign)
+            LabeledField("Dein Rufzeichen mit SSID") { TextField("z. B. DL1ABC-7", text: $ownCallsign) }
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-            TextField("Digipeater (freiwillig), z. B. DB0ABC DB0XYZ-2", text: $digipeaters)
+            LabeledField("Digipeater auf dem Weg (freiwillig)") { TextField("z. B. DB0ABC DB0XYZ-2", text: $digipeaters) }
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
         } header: {
@@ -172,7 +172,7 @@ struct BoxEditorView: View {
         }
 
         Section {
-            TextField("Adresse des Nodes oder der Mailbox", text: $udpHost)
+            LabeledField("Adresse des AXUDP-Partners (Node oder Mailbox)") { TextField("z. B. node.example.org oder 44.1.2.3", text: $udpHost) }
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -189,11 +189,11 @@ struct BoxEditorView: View {
         } header: {
             Text("AXUDP")
         } footer: {
-            Text("Eigener Port 0 lässt das System einen wählen. Ist dein Rufzeichen beim Node mit festem Port eingetragen, gib diesen an.")
+            Text("UDP-Port ist der Port des Partners. Eigener Port 0 lässt das System einen freien wählen. Ist dein Rufzeichen beim Partner mit festem Port eingetragen, gib diesen an. Er darf nicht gleichzeitig von einer anderen App (z. B. einem Packet-Terminal) belegt sein.")
         }
 
         Section {
-            SecureField("Passwort (nur falls die Mailbox fragt)", text: $password)
+            LabeledField("Mailbox-Passwort (A PW, freiwillig)") { SecureField("nur falls die Mailbox fragt", text: $password) }
                 .textContentType(.password)
             LabeledContent("Prompt endet auf") {
                 TextField("-->", text: $promptSuffix)
@@ -204,7 +204,7 @@ struct BoxEditorView: View {
         } header: {
             Text("Erweitert")
         } footer: {
-            Text("Über Funk fragt die Mailbox meist kein Passwort. Hast du dort eines gesetzt (A PW), beantwortet die App die Zahlenabfrage damit; das Passwort selbst wird nie gesendet.")
+            Text("Über Funk fragt die Mailbox meist kein Passwort. Hast du dort eines gesetzt (A PW), beantwortet die App die Zahlenabfrage damit; das Passwort selbst wird nie gesendet. „Prompt endet auf“ ist das Ende der Eingabeaufforderung der Mailbox, bei OpenBCM „-->“; nur ändern, wenn deine Mailbox es anders anzeigt.")
         }
     }
 
@@ -321,6 +321,7 @@ struct BoxEditorView: View {
     private func runTest() async {
         guard let p = makeProfile() else { return }
         test = .running
+        await model.releaseLink(of: p.id)
         let box = model.client(for: p, password: connection == .web && guest ? "" : password)
         do {
             let count: Int
@@ -341,5 +342,26 @@ struct BoxEditorView: View {
         if p.name.isEmpty { p.name = connection == .axudp ? p.axudp.mailboxCallsign : p.host }
         model.save(p, password: connection == .web && guest ? "" : password)
         dismiss()
+    }
+}
+
+/// A text field with its label always visible above it.
+private struct LabeledField<Field: View>: View {
+    let label: String
+    @ViewBuilder let field: () -> Field
+
+    init(_ label: String, @ViewBuilder field: @escaping () -> Field) {
+        self.label = label
+        self.field = field
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            field()
+        }
+        .padding(.vertical, 2)
     }
 }
