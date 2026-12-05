@@ -97,6 +97,7 @@ private:
   int  logout;
   int  userlogin, guestlogin;
   int  pcbrowser;   // Windows-/Linux-PC laut User-Agent
+  int  appclient;   // Kopfzeile X-BCM-Client: Programm will Textausgabe
   int  guestview;   // Ansicht des Gastes fuer diese Sitzung (Cookie), 0=keine
   int  setview;     // >= 0: Sitzungs-Cookie "bcmview" setzen/loeschen
   char file[80];
@@ -529,6 +530,7 @@ void httpd::get_request (void)
   userlogin = 0;
   guestlogin = 0;
   pcbrowser = 0;
+  appclient = 0;
   guestview = 0;
   setview = -1;
   *file = 0;
@@ -686,6 +688,7 @@ void httpd::get_request (void)
       }
 /*      if (stristr(locinbuf, "Referer") == locinbuf)
         get_field(locinbuf, referer, sizeof(referer)); */
+      if (stristr(locinbuf, "X-BCM-Client:") == locinbuf) appclient = 1;
       if (stristr(locinbuf, "User-Agent") == locinbuf)
       { // Windows-/Linux-PC? (Mac, iPad und Smartphones zaehlen nicht dazu)
         pcbrowser = (stristr(locinbuf, "Windows")
@@ -880,6 +883,16 @@ void httpd::get_request (void)
     }
     strcpy(uri, "/");
     content = NULL;
+  }
+  else
+  { // Ansicht nur fuer diese eine Anfrage, z.B. /cmd?cmd=d+n&bcmview=3
+    // (fuer Programme, die die Textausgabe auswerten), ebenso mit der
+    // Kopfzeile "X-BCM-Client: <name>". Nichts wird gespeichert, kein Cookie.
+    char sv[4];
+    *sv = 0;
+    get_postarea("bcmview=", sv, 2);
+    if (*sv >= '1' && *sv <= '6' && ! sv[1]) httpsurface = *sv - '1';
+    else if (appclient) httpsurface = 2; // wie bcmview=3: reine Textansicht
   }
 }
 

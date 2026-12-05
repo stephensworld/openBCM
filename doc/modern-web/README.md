@@ -172,3 +172,16 @@ The classic surfaces stay unchanged and can still be selected.
   track header dependencies).
 
 Modern surface: DL4STE, 2026. Licence as OpenBCM (GPL v2).
+
+## Ansicht für eine einzelne Anfrage
+
+Programme, die die Textausgabe der Box auswerten, können an jede Anfrage
+`bcmview=N` anhängen (N wie bei `a ht`, 1 bis 6), zum Beispiel
+`/cmd?cmd=d+n&bcmview=3` für die reine Textansicht. Das gilt nur für diese
+eine Anfrage; am Benutzer wird nichts gespeichert und es wird kein Cookie
+gesetzt.
+
+Dasselbe bewirkt die Kopfzeile `X-BCM-Client: <Programmname>` in der Anfrage:
+Die Box antwortet dann in der reinen Textansicht (wie `bcmview=3`), Listen und
+Nachrichten kommen als Text im `<pre>`-Block wie bei einer unveränderten
+OpenBCM.
