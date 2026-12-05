@@ -145,7 +145,7 @@ struct AttachmentView: View {
     private func prepare() async {
         if let stored = model.storedAttachment(file, of: message) {
             show(stored)
-        } else if file.isImage, model.isOnline {
+        } else if file.isImage, model.isOnline, model.loadsByItself(file) {
             await load()
         }
     }

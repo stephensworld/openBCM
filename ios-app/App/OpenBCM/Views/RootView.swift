@@ -3,6 +3,7 @@
 
 import OpenBCMKit
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -21,6 +22,15 @@ struct RootView: View {
             // Send what waits in the outbox whenever the app comes back.
             if scenePhase == .active {
                 Task { await model.sendQueued() }
+            }
+            // Radio links are not kept open in the background; the mailbox
+            // gets a proper disconnect while iOS still lets the app run.
+            if scenePhase == .background {
+                let task = UIApplication.shared.beginBackgroundTask(withName: "Verbindungen trennen")
+                Task {
+                    await model.closeLinks()
+                    UIApplication.shared.endBackgroundTask(task)
+                }
             }
         }
     }

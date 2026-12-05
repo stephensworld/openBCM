@@ -11,12 +11,21 @@ struct BoxEditorView: View {
 
     let profile: BoxProfile?
 
+    @State private var connection: BoxProfile.Connection = .web
     @State private var name = ""
     @State private var address = ""
     @State private var port = "8080"
     @State private var callsign = ""
     @State private var password = ""
     @State private var guest = false
+    // AXUDP
+    @State private var ownCallsign = ""
+    @State private var mailboxCallsign = ""
+    @State private var digipeaters = ""
+    @State private var udpHost = ""
+    @State private var udpPort = String(AXUDPSettings.defaultPort)
+    @State private var localPort = "0"
+    @State private var promptSuffix = "-->"
     @State private var test: TestState = .idle
 
     private enum TestState: Equatable {
@@ -27,43 +36,23 @@ struct BoxEditorView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Adresse, z. B. db0abc.de oder 44.1.2.3", text: $address)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    LabeledContent("Port") {
-                        TextField("8080", text: $port)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
+                    Picker("Verbindung", selection: $connection) {
+                        Text("Internet (Web)").tag(BoxProfile.Connection.web)
+                        Text("AXUDP (AX.25)").tag(BoxProfile.Connection.axudp)
                     }
-                    TextField("Name, z. B. DB0FFL", text: $name)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Mailbox")
+                    .pickerStyle(.segmented)
                 } footer: {
-                    Text("Die Web-Schnittstelle von OpenBCM läuft meist auf Port 8080. Steht die Mailbox hinter einem Webserver mit Zertifikat, schreibe https:// vor die Adresse.")
+                    switch connection {
+                    case .web:
+                        Text("Über die Web-Schnittstelle der Mailbox (http oder https).")
+                    case .axudp:
+                        Text("Wie ein Packet-Radio-Terminal: eine AX.25-Verbindung zur Mailbox, über UDP zu einem Node oder direkt zur Mailbox.")
+                    }
                 }
 
-                Section {
-                    Toggle("Als Gast lesen", isOn: $guest)
-                    if !guest {
-                        TextField("Rufzeichen", text: $callsign)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .textContentType(.username)
-                        SecureField("Passwort", text: $password)
-                            .textContentType(.password)
-                    }
-                } header: {
-                    Text("Anmeldung")
-                } footer: {
-                    if guest {
-                        Text("Ohne Anmeldung liest du die Rubriken als Gast, sofern die Mailbox einen Gastzugang hat. Postfach und Schreiben brauchen ein Rufzeichen.")
-                    } else {
-                        Text("Über das Internet gilt dein TTY-Passwort der Mailbox (einrichten mit „A TTYPW“). Über HAMNET (44er-Adressen) fragen viele Mailboxen stattdessen deinen dort eingetragenen Vornamen ab. Das Passwort wird unverschlüsselt übertragen und nur auf diesem Gerät im Schlüsselbund gespeichert.")
-                    }
+                switch connection {
+                case .web: webSections
+                case .axudp: axudpSections
                 }
 
                 Section {
@@ -98,10 +87,124 @@ struct BoxEditorView: View {
                 }
             }
             .onAppear(perform: fill)
+            .onChange(of: connection) { test = .idle }
             .onChange(of: address) { test = .idle }
             .onChange(of: callsign) { test = .idle }
             .onChange(of: password) { test = .idle }
             .onChange(of: guest) { test = .idle }
+            .onChange(of: ownCallsign) { test = .idle }
+            .onChange(of: mailboxCallsign) { test = .idle }
+            .onChange(of: digipeaters) { test = .idle }
+            .onChange(of: udpHost) { test = .idle }
+            .onChange(of: udpPort) { test = .idle }
+            .onChange(of: localPort) { test = .idle }
+        }
+    }
+
+    // MARK: Web
+
+    @ViewBuilder private var webSections: some View {
+        Section {
+            TextField("Adresse, z. B. db0abc.de oder 44.1.2.3", text: $address)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            LabeledContent("Port") {
+                TextField("8080", text: $port)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            TextField("Name, z. B. DB0FFL", text: $name)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+        } header: {
+            Text("Mailbox")
+        } footer: {
+            Text("Die Web-Schnittstelle von OpenBCM läuft meist auf Port 8080. Steht die Mailbox hinter einem Webserver mit Zertifikat, schreibe https:// vor die Adresse.")
+        }
+
+        Section {
+            Toggle("Als Gast lesen", isOn: $guest)
+            if !guest {
+                TextField("Rufzeichen", text: $callsign)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .textContentType(.username)
+                SecureField("Passwort", text: $password)
+                    .textContentType(.password)
+            }
+        } header: {
+            Text("Anmeldung")
+        } footer: {
+            if guest {
+                Text("Ohne Anmeldung liest du die Rubriken als Gast, sofern die Mailbox einen Gastzugang hat. Postfach und Schreiben brauchen ein Rufzeichen.")
+            } else {
+                Text("Über das Internet gilt dein TTY-Passwort der Mailbox (einrichten mit „A TTYPW“). Über HAMNET (44er-Adressen) fragen viele Mailboxen stattdessen deinen dort eingetragenen Vornamen ab. Das Passwort wird unverschlüsselt übertragen und nur auf diesem Gerät im Schlüsselbund gespeichert.")
+            }
+        }
+    }
+
+    // MARK: AXUDP
+
+    @ViewBuilder private var axudpSections: some View {
+        Section {
+            TextField("Rufzeichen der Mailbox, z. B. DB0FFL", text: $mailboxCallsign)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            TextField("Name (freiwillig)", text: $name)
+                .autocorrectionDisabled()
+        } header: {
+            Text("Mailbox")
+        }
+
+        Section {
+            TextField("Rufzeichen mit SSID, z. B. DL1ABC-7", text: $ownCallsign)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+            TextField("Digipeater (freiwillig), z. B. DB0ABC DB0XYZ-2", text: $digipeaters)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+        } header: {
+            Text("Eigenes Rufzeichen")
+        } footer: {
+            Text("Die Mailbox meldet dich mit deinem Rufzeichen ohne SSID an. Digipeater nur angeben, wenn der Weg zur Mailbox über sie führt.")
+        }
+
+        Section {
+            TextField("Adresse des Nodes oder der Mailbox", text: $udpHost)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            LabeledContent("UDP-Port") {
+                TextField(String(AXUDPSettings.defaultPort), text: $udpPort)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+            }
+            LabeledContent("Eigener Port") {
+                TextField("0", text: $localPort)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+            }
+        } header: {
+            Text("AXUDP")
+        } footer: {
+            Text("Eigener Port 0 lässt das System einen wählen. Ist dein Rufzeichen beim Node mit festem Port eingetragen, gib diesen an.")
+        }
+
+        Section {
+            SecureField("Passwort (nur falls die Mailbox fragt)", text: $password)
+                .textContentType(.password)
+            LabeledContent("Prompt endet auf") {
+                TextField("-->", text: $promptSuffix)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+            }
+        } header: {
+            Text("Erweitert")
+        } footer: {
+            Text("Über Funk fragt die Mailbox meist kein Passwort. Hast du dort eines gesetzt (A PW), beantwortet die App die Zahlenabfrage damit; das Passwort selbst wird nie gesendet.")
         }
     }
 
@@ -138,43 +241,90 @@ struct BoxEditorView: View {
         return (text.lowercased(), portNumber, secure)
     }
 
+    /// The AXUDP fields, if they make a usable link.
+    private var axudpSettings: AXUDPSettings? {
+        let host = udpHost.trimmingCharacters(in: .whitespaces)
+        guard !host.isEmpty, !host.contains(" "),
+              let port = Int(udpPort.trimmingCharacters(in: .whitespaces)), (1...65535).contains(port),
+              let local = Int(localPort.trimmingCharacters(in: .whitespaces).isEmpty ? "0" : localPort.trimmingCharacters(in: .whitespaces)),
+              (0...65535).contains(local) else { return nil }
+        let settings = AXUDPSettings(
+            host: host, port: port, localPort: local,
+            ownCallsign: ownCallsign.trimmingCharacters(in: .whitespaces).uppercased(),
+            mailboxCallsign: mailboxCallsign.trimmingCharacters(in: .whitespaces).uppercased(),
+            digipeaters: AXUDPSettings.digipeaters(from: digipeaters),
+            promptSuffix: promptSuffix.trimmingCharacters(in: .whitespaces))
+        guard (try? settings.linkAddresses()) != nil else { return nil }
+        return settings
+    }
+
     private var isValid: Bool {
-        parsed != nil && (guest || (!callsign.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty))
+        switch connection {
+        case .web:
+            return parsed != nil && (guest || (!callsign.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty))
+        case .axudp:
+            return axudpSettings != nil
+        }
     }
 
     private func okText(_ count: Int) -> String {
-        if guest { return "Als Gast verbunden. \(count) Rubrikengruppen gefunden." }
-        return count == 1 ? "Angemeldet. 1 Nachricht im Postfach." : "Angemeldet. \(count) Nachrichten im Postfach."
+        if connection == .web, guest { return "Als Gast verbunden. \(count) Rubrikengruppen gefunden." }
+        let start = connection == .axudp ? "Verbunden." : "Angemeldet."
+        return count == 1 ? "\(start) 1 Nachricht im Postfach." : "\(start) \(count) Nachrichten im Postfach."
     }
 
     private func makeProfile() -> BoxProfile? {
-        guard let parsed else { return nil }
         var p = profile ?? BoxProfile(name: "", host: "", port: 8080, callsign: "")
         p.name = name.trimmingCharacters(in: .whitespaces)
-        p.host = parsed.host
-        p.port = parsed.port
-        p.secure = parsed.secure
-        p.callsign = guest ? "" : callsign.trimmingCharacters(in: .whitespaces).uppercased()
+        p.connection = connection
+        switch connection {
+        case .web:
+            guard let parsed else { return nil }
+            p.host = parsed.host
+            p.port = parsed.port
+            p.secure = parsed.secure
+            p.callsign = guest ? "" : callsign.trimmingCharacters(in: .whitespaces).uppercased()
+        case .axudp:
+            guard let settings = axudpSettings else { return nil }
+            p.axudp = settings
+            p.host = settings.host
+            p.port = settings.port
+            p.secure = false
+            p.callsign = settings.loginCallsign
+        }
         return p
     }
 
     private func fill() {
         guard let profile else { return }
+        connection = profile.connection
         name = profile.name
-        address = profile.secure ? "https://" + profile.host : profile.host
-        port = String(profile.port)
-        callsign = profile.callsign
-        guest = profile.isGuest
         password = model.password(for: profile)
+        switch profile.connection {
+        case .web:
+            address = profile.secure ? "https://" + profile.host : profile.host
+            port = String(profile.port)
+            callsign = profile.callsign
+            guest = profile.isGuest
+        case .axudp:
+            let settings = profile.axudp
+            ownCallsign = settings.ownCallsign
+            mailboxCallsign = settings.mailboxCallsign
+            digipeaters = settings.digipeaters.joined(separator: " ")
+            udpHost = settings.host
+            udpPort = String(settings.port)
+            localPort = String(settings.localPort)
+            promptSuffix = settings.promptSuffix
+        }
     }
 
     private func runTest() async {
         guard let p = makeProfile() else { return }
         test = .running
+        let box = model.client(for: p, password: connection == .web && guest ? "" : password)
         do {
-            let box = model.client(for: p, password: guest ? "" : password)
             let count: Int
-            if guest {
+            if connection == .web, guest {
                 count = try await box.verifyReading()
             } else {
                 count = try await box.verifyLogin()
@@ -183,12 +333,13 @@ struct BoxEditorView: View {
         } catch {
             test = .failed(AppModel.describe(error))
         }
+        await model.closeTestLink(box)
     }
 
     private func save() {
         guard var p = makeProfile() else { return }
-        if p.name.isEmpty { p.name = p.host }
-        model.save(p, password: password)
+        if p.name.isEmpty { p.name = connection == .axudp ? p.axudp.mailboxCallsign : p.host }
+        model.save(p, password: connection == .web && guest ? "" : password)
         dismiss()
     }
 }

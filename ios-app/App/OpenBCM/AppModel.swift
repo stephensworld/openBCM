@@ -7,15 +7,27 @@ import Observation
 import OpenBCMKit
 
 /// One mailbox the user has set up. The password lives in the Keychain.
-/// Without a callsign the mailbox is read as guest.
+/// Without a callsign the mailbox is read as guest (web interface only).
 struct BoxProfile: Codable, Hashable, Identifiable {
+    /// How the app reaches the mailbox.
+    enum Connection: String, Codable, Hashable {
+        /// The web interface (http or https).
+        case web
+        /// The terminal over a connected AX.25 link, carried in UDP (AXUDP).
+        case axudp
+    }
+
     var id = UUID()
     var name: String
     var host: String
     var port: Int
+    /// The login callsign; for AXUDP the own callsign without SSID.
     var callsign: String
     /// https (mailbox behind a web server with a certificate).
     var secure = false
+    var connection: Connection = .web
+    /// Addresses of the AX.25 link; used with ``Connection/axudp``.
+    var axudp = AXUDPSettings()
 
     init(name: String, host: String, port: Int, callsign: String, secure: Bool = false) {
         self.name = name
@@ -33,9 +45,12 @@ struct BoxProfile: Codable, Hashable, Identifiable {
         port = try c.decode(Int.self, forKey: .port)
         callsign = try c.decode(String.self, forKey: .callsign)
         secure = try c.decodeIfPresent(Bool.self, forKey: .secure) ?? false
+        connection = try c.decodeIfPresent(Connection.self, forKey: .connection) ?? .web
+        axudp = try c.decodeIfPresent(AXUDPSettings.self, forKey: .axudp) ?? AXUDPSettings()
     }
 
-    var isGuest: Bool { callsign.isEmpty }
+    var isGuest: Bool { connection == .web && callsign.isEmpty }
+    var isTerminal: Bool { connection == .axudp }
 
     /// The name, in capitals if it is a callsign (`db0ffl` → `DB0FFL`).
     var title: String {
@@ -45,9 +60,13 @@ struct BoxProfile: Codable, Hashable, Identifiable {
         return isCallsign ? text.uppercased() : text
     }
 
-    /// Address as shown in lists (`44.149.16.7:8080`, `https://db0ffl.de`).
+    /// Address as shown in lists (`44.149.16.7:8080`, `https://db0ffl.de`,
+    /// `DB0FFL über AXUDP 44.149.16.7:10093`).
     var address: String {
-        secure ? "https://\(host)" + (port == 443 ? "" : ":\(port)") : "\(host):\(port)"
+        if connection == .axudp {
+            return "\(axudp.mailboxCallsign) über AXUDP \(axudp.host):\(axudp.port)"
+        }
+        return secure ? "https://\(host)" + (port == 443 ? "" : ":\(port)") : "\(host):\(port)"
     }
 }
 
@@ -149,6 +168,13 @@ final class AppModel {
     /// All drafts and outbox messages of all mailboxes.
     private(set) var drafts: [Draft] = []
     private var isSendingQueue = false
+    /// Open terminal links (AXUDP), one per mailbox, with what they were made from.
+    @ObservationIgnored private var terminals: [UUID: (key: TerminalKey, client: TerminalClient)] = [:]
+
+    private struct TerminalKey: Equatable {
+        var settings: AXUDPSettings
+        var password: String
+    }
 
     /// Progress of loading for offline reading, nil when idle.
     private(set) var syncProgress: Double?
@@ -202,6 +228,7 @@ final class AppModel {
         } else {
             KeychainStore.setPassword(password, for: profile.id)
         }
+        closeLink(profile.id)
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[i] = profile
         } else {
@@ -214,6 +241,7 @@ final class AppModel {
     }
 
     func delete(_ profile: BoxProfile) {
+        closeLink(profile.id)
         KeychainStore.deletePassword(for: profile.id)
         try? FileManager.default.removeItem(at: contentURL(profile.id))
         try? FileManager.default.removeItem(at: filesRoot(profile.id))
@@ -228,10 +256,52 @@ final class AppModel {
         KeychainStore.password(for: profile.id) ?? ""
     }
 
-    func client(for profile: BoxProfile, password: String? = nil) -> BoxClient {
-        BoxClient(account: BoxAccount(host: profile.host, port: profile.port, callsign: profile.callsign,
-                                      password: password ?? self.password(for: profile),
-                                      secure: profile.secure))
+    /// The way to the mailbox. With `password` (the editor's connection
+    /// test) a terminal link of its own is made; close it with ``closeTestLink(_:)``.
+    func client(for profile: BoxProfile, password: String? = nil) -> any MailboxService {
+        switch profile.connection {
+        case .web:
+            return BoxClient(account: BoxAccount(host: profile.host, port: profile.port, callsign: profile.callsign,
+                                                 password: password ?? self.password(for: profile),
+                                                 secure: profile.secure))
+        case .axudp:
+            let key = TerminalKey(settings: profile.axudp, password: password ?? self.password(for: profile))
+            if password == nil, let open = terminals[profile.id], open.key == key {
+                return open.client
+            }
+            let client: TerminalClient
+            do {
+                client = try TerminalClient.axudp(key.settings, password: key.password)
+            } catch let error as BoxError {
+                return UnavailableMailbox(error: error)
+            } catch {
+                return UnavailableMailbox(error: .invalidAddress)
+            }
+            if password == nil {
+                closeLink(profile.id)
+                terminals[profile.id] = (key, client)
+            }
+            return client
+        }
+    }
+
+    /// Ends a link made for the editor's connection test.
+    func closeTestLink(_ service: any MailboxService) async {
+        await (service as? TerminalClient)?.disconnect()
+    }
+
+    /// Ends the terminal link of a mailbox, if one is open.
+    private func closeLink(_ id: UUID) {
+        guard let open = terminals.removeValue(forKey: id) else { return }
+        Task { await open.client.disconnect() }
+    }
+
+    /// Ends all terminal links, e.g. when the app goes to the background;
+    /// the next request opens them again.
+    func closeLinks() async {
+        for open in terminals.values {
+            await open.client.disconnect()
+        }
     }
 
     private func storeProfiles() {
@@ -279,7 +349,7 @@ final class AppModel {
             switch kind {
             case .new: items = try await box.check()
             case .mailbox: items = try await box.mailbox().reversed()
-            case .board(let name): items = try await box.list(board: name).reversed()
+            case .board(let name): items = try await box.list(board: name, newest: 100).reversed()
             case .outbox, .search: return
             }
             guard currentID == profile.id else { return }
@@ -440,15 +510,17 @@ final class AppModel {
                 let message = try await box.read(item.ref)
                 let key = Self.key(item.ref)
                 content.messages[key] = message
-                for file in message.files where file.isImage && (file.sizeKB ?? 0) <= Self.syncImageLimitKB {
+                // Over a radio link only small pictures come along.
+                let limit = profile.isTerminal ? Self.syncImageLimitTerminalKB : Self.syncImageLimitKB
+                for file in message.files where file.isImage && (file.sizeKB ?? 0) <= limit {
                     _ = try? await attachment(file, of: message, profile: profile, client: box)
                 }
                 if item.ref.board == profile.callsign, item.isRead == false {
                     content.unopened.insert(key)
                 }
                 if done % 10 == 9 { persist() }
-            } catch BoxError.network(let code, let text) {
-                syncStatus = Self.describe(BoxError.network(code: code, text: text))
+            } catch let error as BoxError where error.networkCode != nil {
+                syncStatus = Self.describe(error)
                 persist()
                 return
             } catch {
@@ -493,6 +565,7 @@ final class AppModel {
 
     /// Images up to this size come along when syncing for offline reading.
     static let syncImageLimitKB = 1024
+    static let syncImageLimitTerminalKB = 64
 
     private func filesRoot(_ profileID: UUID) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -516,6 +589,12 @@ final class AppModel {
         return cleaned.isEmpty ? "datei" : String(cleaned.prefix(120))
     }
 
+    /// Pictures load when the message opens; over a radio link only small ones.
+    func loadsByItself(_ file: Attachment) -> Bool {
+        guard current?.isTerminal == true else { return true }
+        return (file.sizeKB ?? 0) <= Self.syncImageLimitTerminalKB
+    }
+
     /// The stored copy of an attachment, if it was loaded before.
     func storedAttachment(_ file: Attachment, of message: Message) -> URL? {
         guard let id = currentID else { return nil }
@@ -531,7 +610,7 @@ final class AppModel {
     }
 
     private func attachment(_ file: Attachment, of message: Message, profile: BoxProfile,
-                            client: BoxClient) async throws -> URL {
+                            client: any MailboxService) async throws -> URL {
         let url = fileURL(file, of: message, profile: profile.id)
         if FileManager.default.fileExists(atPath: url.path) { return url }
         let data = try await client.download(file)
@@ -616,12 +695,15 @@ final class AppModel {
                 case .unclear:
                     setState(draft.id, .unclear(result.text))
                 }
-            } catch BoxError.network(let code, let text) {
-                if Self.neverReachedBox(code) {
+            } catch let error as BoxError where error.networkCode != nil {
+                if Self.neverReachedBox(error.networkCode ?? 0) {
                     // Nothing went out: safe to try again later.
                     setState(draft.id, .queued)
                     unreachable.insert(profile.id)
                 } else {
+                    var text = ""
+                    if case let .network(_, systemText) = error { text = systemText }
+                    if case let .link(_, linkText) = error { text = linkText }
                     setState(draft.id, .unclear("Verbindung während des Sendens abgebrochen (\(text))."))
                 }
             } catch BoxError.unauthorized {
@@ -714,6 +796,8 @@ final class AppModel {
             return "„\(name)“ ist kein gültiger Name."
         case BoxError.network(let code, _):
             return networkText(code)
+        case BoxError.link(_, let text):
+            return text
         default:
             return error.localizedDescription
         }
