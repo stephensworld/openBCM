@@ -462,8 +462,22 @@ void reorguser (int delempty)
 	time_t ti = ad_time();
 	long maxdays = m.userlife * 2;
 	int stelle;
+	// Liegt die Datei http/surface.reset vor, wird bei allen Benutzern
+	// die Web-Ansicht auf 0 (= Sysop-Vorgabe defhttpsurface) gesetzt.
+	// Die Datei wird danach geloescht (einmalige Umstellung).
+	int surfacereset = 0;
+	{
+		FILE *sr = s_fopen("http/surface.reset", "srt");
+		if (sr) {
+			s_fclose(sr);
+			surfacereset = 1;
+		}
+	}
 
 	trace(replog, "reorg", "userlist");
+	if (surfacereset)
+		trace(replog, "reorguser", "http/surface.reset: "
+		      "resetting httpsurface of all users");
 
 	xunlink(USERNAMEBAK);
 	xunlink(USERHASHNAMEBAK);
@@ -668,6 +682,8 @@ void reorguser (int delempty)
 		errors += reorguser_chkfixchr(&ux.httpsurface,
 					      5, 0,
 					      ux.call, "HTTPSURFACE");
+		if (surfacereset)
+			ux.httpsurface = 0;
 
 		ti = ad_time();
 
@@ -738,6 +754,8 @@ void reorguser (int delempty)
 
 	us_deletecache();
 	lastreorg = ad_time();
+	if (surfacereset)
+		unlink("http/surface.reset");
 }
 
 /*---------------------------------------------------------------------------*/

@@ -65,6 +65,15 @@ Dateien im Verzeichnis `http/` (alle optional):
 | `webmenu.dl`, `webmenu.gb` | Menü der klassischen Ansicht; die Links daraus erscheinen auch in der modernen Ansicht unter „Weitere“ |
 | `logo.gif`, `favicon.png` | Logo in der Kopfleiste bzw. Symbol für Browser und Home-Bildschirm |
 
+## Alle Benutzer auf die Vorgabe umstellen
+
+Ältere Versionen haben bei jedem Benutzer eine feste Ansicht gespeichert,
+dadurch wirkt `defhttpsurface` bei bestehenden Benutzern nicht. Einmalig
+umstellen: Datei `http/surface.reset` anlegen (Inhalt egal) und als Sysop
+`reorg l` ausführen (oder die nächtliche Reorganisation abwarten). Danach
+stehen alle Benutzer auf 0 (= Vorgabe des Sysops), die Datei wird gelöscht.
+Wer später selbst `a ht <Nr>` wählt, behält seine Wahl.
+
 ## Cookies und Datenschutz
 
 Die Mailbox setzt höchstens ein Cookie: das Anmelde-Cookie (Name = Boxname),
