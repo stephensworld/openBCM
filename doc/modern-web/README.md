@@ -76,8 +76,11 @@ Jeder angemeldete Benutzer kann die Ansicht in jeder Oberfläche ganz unten
 unter "Ansicht:" umstellen. Das wirkt sofort und wird am Benutzerkonto
 gespeichert (kein Cookie). Ist `httppcsurface` gesetzt, merkt sich die Box
 zwei Werte je Benutzer: einen für Windows-/Linux-PCs und einen für
-Smartphone, Tablet und Mac. Gäste teilen sich ein Konto und können deshalb
-nichts umstellen. `a ht <Nr>` setzt weiterhin den Wert für Mobilgeräte bzw.
+Smartphone, Tablet und Mac. Gäste teilen sich ein Konto; ihre Wahl gilt
+deshalb nur für die laufende Sitzung und steht in einem Sitzungs-Cookie
+`bcmview` (nur die Nummer der Ansicht, verschwindet beim Schließen des
+Browsers, nur bei `httpcookie 1`). In der klassischen Ansicht steht die
+Auswahl oben links in der Leiste. `a ht <Nr>` setzt weiterhin den Wert für Mobilgeräte bzw.
 für alle Geräte, wenn `httppcsurface` aus ist.
 
 ## Alle Benutzer auf die Vorgabe umstellen

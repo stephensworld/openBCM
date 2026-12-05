@@ -97,6 +97,8 @@ private:
   int  logout;
   int  userlogin, guestlogin;
   int  pcbrowser;   // Windows-/Linux-PC laut User-Agent
+  int  guestview;   // Ansicht des Gastes fuer diese Sitzung (Cookie), 0=keine
+  int  setview;     // >= 0: Sitzungs-Cookie "bcmview" setzen/loeschen
   char file[80];
   char userpass[50];
 //  char referer[100];
@@ -527,6 +529,8 @@ void httpd::get_request (void)
   userlogin = 0;
   guestlogin = 0;
   pcbrowser = 0;
+  guestview = 0;
+  setview = -1;
   *file = 0;
   *login = 0;
   *pw = 0;
@@ -672,6 +676,8 @@ void httpd::get_request (void)
       if (stristr(locinbuf, "Cookie") == locinbuf)
       {
         char mark[CALLEN+10];
+        char *gv = strstr(locinbuf, "bcmview=");
+        if (gv && gv[8] >= '1' && gv[8] <= '6') guestview = gv[8] - '0';
         snprintf(mark, sizeof(mark), "%s=-", m.boxname);
         if (strstr(locinbuf, mark))
           logoutmark = 1;
@@ -856,6 +862,15 @@ void httpd::get_request (void)
     get_postarea("s=", sv, 2);
     n = atoi(sv);
     if (isdigit((unsigned char) *sv) && n >= 0 && n <= 6
+        && is_guest() && m.httpcookie)
+    { // Gaeste teilen sich ein Konto: Wahl nur fuer diese Sitzung,
+      // als Sitzungs-Cookie (verschwindet beim Schliessen des Browsers)
+      guestview = n;
+      setview = n;
+      pick_surface();
+    }
+    else
+    if (isdigit((unsigned char) *sv) && n >= 0 && n <= 6
         && ! is_guest() && ! stricmp(u->call, login))
     {
       if (pcbrowser && m.httppcsurface) u->httpsurfacepc = n;
@@ -881,6 +896,7 @@ void httpd::pick_surface (void)
   int pc = (pcbrowser && m.httppcsurface);
   int own = pc ? u->httpsurfacepc : u->httpsurface;
 
+  if (is_guest()) own = m.httpcookie ? guestview : 0;
   if (own >= 1 && own <= 6)
     httpsurface = own - 1;
   else if (pc)
@@ -894,8 +910,9 @@ void httpd::pick_surface (void)
 void httpd::put_design_links (const char *target)
 //*************************************************************************
 //
-// Auswahl der Ansicht (steht in jeder Ansicht unten). Gaeste teilen sich
-// ein Konto und koennen deshalb nichts speichern.
+// Auswahl der Ansicht (steht in jeder Ansicht). Gaeste teilen sich ein
+// Konto; ihre Wahl gilt per Sitzungs-Cookie nur bis zum Schliessen des
+// Browsers (nur wenn httpcookie 1).
 //
 //*************************************************************************
 {
@@ -910,7 +927,7 @@ void httpd::put_design_links (const char *target)
   int de = (stristr(u->sprache, "DL") || stristr(u->sprache, "BAY")
             || stristr(u->sprache, "BW"));
 
-  if (is_guest()) return;
+  if (is_guest() && ! m.httpcookie) return;
   html_putf("<span class=\"design\">%s ", de ? "Ansicht:" : "View:");
   for (i = 0; tab[i].n; i++)
   {
@@ -1064,6 +1081,12 @@ void httpd::put_header (char *title)
   html_putf("HTTP/1.0 %d %s\n", status, st_tab[st].phrase);
   html_putf("Date: %s\n", ht_time(ad_time()));
   html_putf("Server: " STD_BOXHEADER "/" VNUMMER "\n");
+  if (setview > 0)
+    html_putf("Set-Cookie: bcmview=%d; path=/; HttpOnly; SameSite=Lax\n",
+              setview);
+  else if (setview == 0)
+    html_putf("Set-Cookie: bcmview=; path=/; expires=%s;\n",
+              ht_time(ad_time() - 86400));
   if (status == 401 && modern_formlogin())
   { // eigene Anmeldeseite statt Passwortfenster des Browsers;
     // nach dem Abmelden merkt sich ein Sitzungs-Cookie den Zustand
@@ -1444,7 +1467,11 @@ void httpd::put_homepage (char *cmd)
     html_putf("<A NAME=\"start\"></A>");
     html_putf("<table bgcolor=\"#000000\" cellspacing=\"0\" cellpadding=\"0\" border=\"0\" width=\"100%%\">");
     html_putf("<tr><td width=\"100%%\"><table cellspacing=\"1\" cellpadding=\"0\" border=\"0\" width=\"100%%\">");
-    html_putf("<tr><td align=\"right\" width=\"100%%\" colspan=\"3\" bgcolor=\"#646B84\" class=\"leiste\">" LOGINSIGN "</td></tr>");
+    html_putf("<tr><td align=\"right\" width=\"100%%\" colspan=\"3\" bgcolor=\"#646B84\" class=\"leiste\">");
+    // Wahl der Ansicht gut sichtbar oben in der Leiste
+    html_putf("<span style=\"float:left;font-size:11pt;font-weight:bold\">&nbsp;");
+    put_design_links(" style=\"color:#ffffff\"");
+    html_putf("</span>" LOGINSIGN "</td></tr>");
     html_putf("<tr><td bgcolor=\"#ffffff\" valign=\"top\" width=\"140\" rowspan=\"3\">");
     html_putf("<table border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"140\">");
     logofile = s_fopen("http/logo.gif", "srt");
@@ -1571,11 +1598,6 @@ void httpd::put_css_footer (void)
   html_putf("<td align=\"center\" bgcolor=\"#646B84\" class=\"leiste\" style=\"font-size:8pt\">");
   html_putf("<a href=\"javascript:history.go(-1);\" onMouseOver=\"window.status='&nbsp;Zur&uuml;ck'; return true\" onMouseOut=\"window.status=''\">%s</a>&nbsp;", ms(m_http_goback));
   html_putf("<a href=\"#start\" onMouseOver=\"window.status='&nbsp;Nach oben'; return true\" onMouseOut=\"window.status=''\">%s</a>", ms(m_http_goup));
-  if (! is_guest())
-  {
-    html_putf(" &nbsp; ");
-    put_design_links("");
-  }
   html_putf("</td></tr></table></td></tr></table>");
 }
 
@@ -2280,6 +2302,10 @@ void httpd::put_modern_footer (void)
       html_puts("damit du angemeldet bleibst. Es enth&auml;lt Rufzeichen "
                 "und Passwort, l&auml;uft nach etwa 30 Tagen ab und wird "
                 "beim Abmelden gel&ouml;scht. ");
+      html_puts("Wer als Gast unten eine andere Ansicht w&auml;hlt, bekommt "
+                "daf&uuml;r ein Sitzungs-Cookie (&bdquo;bcmview&ldquo;) mit "
+                "der Nummer der Ansicht; es verschwindet beim Schlie&szlig;en "
+                "des Browsers. ");
       html_puts("Es gibt keine Tracking-, Statistik- oder Werbe-Cookies "
                 "und keine Inhalte von Drittanbietern. ");
       html_puts("F&uuml;r technisch notwendige Cookies ist keine "
@@ -2292,6 +2318,9 @@ void httpd::put_modern_footer (void)
                 "cookie (name &ldquo;%s&rdquo;) ", m.boxname);
       html_puts("to keep you logged in. It contains callsign and password, "
                 "expires after about 30 days and is deleted when you log out. ");
+      html_puts("Guests who pick another view below get a session cookie "
+                "(&ldquo;bcmview&rdquo;) holding the number of that view; it "
+                "disappears when the browser is closed. ");
       html_puts("There are no tracking, statistics or advertising cookies "
                 "and no third-party content.");
     }
