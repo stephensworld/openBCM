@@ -138,6 +138,8 @@ private:
   void put_modern_createlogin (char *createlogin, char *createpw);
   void put_modern_loginform (void);
   void put_modern_legal_links (void);
+  void pick_surface (void);
+  void put_design_links (const char *target);
   void put_login_redirect (void);
   void read_content (void);
 //  void postmsg (char *in, char *out, int outlen);
@@ -626,7 +628,7 @@ void httpd::get_request (void)
         && strcmp(uri, "/send") && strcmp(uri, "/ask")
         && strcmp(uri, "/sendok") && strcmp(uri, "/askok")
         && strcmp(uri, "/userlogin") && strcmp(uri, "/mlogin")
-        && strcmp(uri, "/logout")
+        && strcmp(uri, "/logout") && strncmp(uri, "/design?", 8)
         && strcmp(uri, "/login") && strcmp(uri, "/command")
 #ifdef _GUEST
         && strcmp(uri, "/guestlogin")
@@ -645,7 +647,7 @@ void httpd::get_request (void)
         && strcmp(uri, "/send") && strcmp(uri, "/ask")
         && strcmp(uri, "/sendok") && strcmp(uri, "/askok")
         && strcmp(uri, "/userlogin") && strcmp(uri, "/mlogin")
-        && strcmp(uri, "/logout")
+        && strcmp(uri, "/logout") && strncmp(uri, "/design?", 8)
 #ifdef _GUEST
         && strcmp(uri, "/guestlogin")
 #endif
@@ -819,15 +821,7 @@ void httpd::get_request (void)
     }
     strupr(login);
     loaduser(login, u, 0);
-    if (u->httpsurface == 0)
-    { // keine eigene Wahl: Vorgabe, fuer PCs ggf. eigene Vorgabe
-      if (pcbrowser && m.httppcsurface)
-        httpsurface = m.httppcsurface - 1;
-      else
-        httpsurface = m.defhttpsurface;
-    }
-    else
-      httpsurface = u->httpsurface - 1;
+    pick_surface();
     sprintf(t->name, "/%s", login);
 #ifdef FILES_WITHOUT_PW
   }
@@ -853,6 +847,81 @@ void httpd::get_request (void)
     }
   }
 //  form_referer();
+  if (! stricmp(uri, "/design"))
+  { // Design wechseln: am Benutzer speichern (getrennt fuer PC und
+    // Mobilgeraet/Mac, falls der Sysop httppcsurface nutzt), sofort wirksam
+    char sv[4];
+    int n;
+    *sv = 0;
+    get_postarea("s=", sv, 2);
+    n = atoi(sv);
+    if (isdigit((unsigned char) *sv) && n >= 0 && n <= 6
+        && ! is_guest() && ! stricmp(u->call, login))
+    {
+      if (pcbrowser && m.httppcsurface) u->httpsurfacepc = n;
+      else u->httpsurface = n;
+      saveuser(u);
+      pick_surface();
+    }
+    strcpy(uri, "/");
+    content = NULL;
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::pick_surface (void)
+//*************************************************************************
+//
+// Waehlt die Ansicht: eigene Wahl des Benutzers (am PC bzw. am
+// Mobilgeraet/Mac), sonst die Vorgabe des Sysops
+//
+//*************************************************************************
+{
+  int pc = (pcbrowser && m.httppcsurface);
+  int own = pc ? u->httpsurfacepc : u->httpsurface;
+
+  if (own >= 1 && own <= 6)
+    httpsurface = own - 1;
+  else if (pc)
+    httpsurface = m.httppcsurface - 1;
+  else
+    httpsurface = m.defhttpsurface;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void httpd::put_design_links (const char *target)
+//*************************************************************************
+//
+// Auswahl der Ansicht (steht in jeder Ansicht unten). Gaeste teilen sich
+// ein Konto und koennen deshalb nichts speichern.
+//
+//*************************************************************************
+{
+  static const struct { int n; const char *de, *en; } tab[] =
+  {
+    { 6, "Klar", "Klar" }, { 5, "Aurora", "Aurora" },
+    { 4, "Schlicht", "Simple" }, { 2, "Klassisch", "Classic" },
+    { 1, "Frames", "Frames" }, { 3, "Nur Text", "Text only" },
+    { 0, NULL, NULL }
+  };
+  int i;
+  int de = (stristr(u->sprache, "DL") || stristr(u->sprache, "BAY")
+            || stristr(u->sprache, "BW"));
+
+  if (is_guest()) return;
+  html_putf("<span class=\"design\">%s ", de ? "Ansicht:" : "View:");
+  for (i = 0; tab[i].n; i++)
+  {
+    if (i) html_putf(" | ");
+    if (httpsurface == tab[i].n - 1)
+      html_putf("<b>%s</b>", de ? tab[i].de : tab[i].en);
+    else
+      html_putf("<a href=\"/design?s=%d\"%s>%s</a>", tab[i].n, target,
+                de ? tab[i].de : tab[i].en);
+  }
+  html_putf("</span>\n");
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1342,7 +1411,9 @@ void httpd::put_homepage (char *cmd)
     {
       html_putf("<a href=\"/logout\" target=_parent>remove cookie</a> |\n");
       html_putf("<a href=\"/cmd?cmd=ct\"%s>checktime</a> |\n", tar);
-      html_putf("<a href=\"/cmd?cmd=a+ht+4\"%s>modern view</a><br>\n", tar);
+      html_putf("<br>\n");
+      put_design_links(" target=_parent");
+      html_putf("<br>\n");
     }
 /*
 #ifdef _WIN32
@@ -1409,8 +1480,6 @@ void httpd::put_homepage (char *cmd)
         html_putf("<tr><td><a href=\"ask\">&nbsp;%s</a></td></tr>", ms(m_http_createaccount));
     }
 #endif
-    if (! is_guest())
-      html_putf("<tr><td><a href=\"cmd?cmd=a+ht+4\">&nbsp;Modern view</a></td></tr>");
     html_putf("<tr><td><a href=\"logout\">&nbsp;%s</a></td></tr>", ms(m_http_removecookie));
     html_putf("</table>");
     html_putf("<table width=\"140\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" id=\"menu\" align=\"center\">");
@@ -1502,6 +1571,11 @@ void httpd::put_css_footer (void)
   html_putf("<td align=\"center\" bgcolor=\"#646B84\" class=\"leiste\" style=\"font-size:8pt\">");
   html_putf("<a href=\"javascript:history.go(-1);\" onMouseOver=\"window.status='&nbsp;Zur&uuml;ck'; return true\" onMouseOut=\"window.status=''\">%s</a>&nbsp;", ms(m_http_goback));
   html_putf("<a href=\"#start\" onMouseOver=\"window.status='&nbsp;Nach oben'; return true\" onMouseOut=\"window.status=''\">%s</a>", ms(m_http_goup));
+  if (! is_guest())
+  {
+    html_putf(" &nbsp; ");
+    put_design_links("");
+  }
   html_putf("</td></tr></table></td></tr></table>");
 }
 
@@ -1853,9 +1927,12 @@ void httpd::put_modern_homepage (void)
     {
       html_putf("<span class=\"who\">%s <b>%s</b></span>\n",
                 LNG("Angemeldet:", "Logged in:"), u->call);
-      html_puts("<a class=\"write\" href=\"/send\">");
+      html_puts("<a class=\"write alt\" href=\"/send\">");
       put_icon("edit");
       html_putf("%s</a>\n", LNG("Schreiben", "Write"));
+      html_puts("<a class=\"write\" href=\"/logout\">");
+      put_icon("out");
+      html_putf("%s</a>\n", LNG("Abmelden", "Log out"));
     }
     html_puts("</header>\n<nav class=\"tabs\"><div>");
     html_putf("<a href=\"/\"%s>Start</a>", tab == 1 ? " class=\"on\"" : "");
@@ -1921,7 +1998,10 @@ void httpd::put_modern_homepage (void)
   if (cur_klar)
   { // die Hauptpunkte stehen schon oben in der Leiste
     if (! guest)
+    {
+      modern_link("/send", LNG("Nachricht schreiben", "Write mail"));
       modern_link("/cmd?cmd=d+n", LNG("Nur ungelesene Post", "Unread mail only"));
+    }
   }
   else
   {
@@ -2058,16 +2138,6 @@ void httpd::put_modern_homepage (void)
       modern_link("/ask", LNG("Zugang anlegen", "Create account"));
   }
 #endif
-  if (! guest)
-  {
-    if (! cur_klar)
-      modern_link("/cmd?cmd=a+ht+6", LNG("Design Klar (hell)", "Design Klar (bright)"));
-    if (! cur_aurora)
-      modern_link("/cmd?cmd=a+ht+5", LNG("Design Aurora", "Design Aurora"));
-    if (cur_aurora || cur_klar)
-      modern_link("/cmd?cmd=a+ht+4", LNG("Schlichtes Design", "Simple design"));
-    modern_link("/cmd?cmd=a+ht+2", LNG("Klassische Ansicht", "Classic view"));
-  }
   modern_link("/logout", LNG("Abmelden", "Log out"));
   html_puts("</nav>\n<main>\n");
 
@@ -2233,6 +2303,7 @@ void httpd::put_modern_footer (void)
                   "remembers the login until it is closed."));
   html_puts("</p>\n</details>\n");
   put_modern_legal_links();
+  put_design_links("");
   html_puts("</footer>\n");
 }
 

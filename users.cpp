@@ -127,6 +127,7 @@ void defaultuser (char *usercall, user_t *uu)
   uu->paclen = m.paclen;
   uu->readlock = m.defrea;
   uu->httpsurface = 0; // 0 = Sysop-Vorgabe (defhttpsurface) nutzen
+  uu->httpsurfacepc = 0;
   for (i = 0; i < 8; i++) uu->opt[i] = m.opt[i];
   uu->lastload = lastload; // damits abgespeichert wird
   us_deletecache();
@@ -682,8 +683,11 @@ void reorguser (int delempty)
 		errors += reorguser_chkfixchr(&ux.httpsurface,
 					      6, 0,
 					      ux.call, "HTTPSURFACE");
+		errors += reorguser_chkfixchr(&ux.httpsurfacepc,
+					      6, 0,
+					      ux.call, "HTTPSURFACEPC");
 		if (surfacereset)
-			ux.httpsurface = 0;
+			ux.httpsurface = ux.httpsurfacepc = 0;
 
 		ti = ad_time();
 

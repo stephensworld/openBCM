@@ -431,7 +431,7 @@
 #define FBBMSGNUMOFFSET 100000L // Unterscheidung von FBB-Check-Nr.+DIR/LIST-Nr.
 #define LOGLEN          20
 #define MAXLOGSUM       1000
-#define USERDBREST      88
+#define USERDBREST      87
 
 #ifdef RUNUTILS
 #define RUN_CMDLEN      11
@@ -581,7 +581,10 @@ typedef struct user_t
                                     //     4=>moderne Oberflaeche (responsive, HTML5)
                                     //     5=>Design "Aurora"
                                     //     6=>Design "Klar" (hell, uebersichtlich)
-  char     restplatz[USERDBREST];   // 88 Restplatz -> USERDBREST definieren!!
+  char     httpsurfacepc;           //  1 wie httpsurface, gilt am Windows-/
+                                    //     Linux-PC, wenn der Sysop mit
+                                    //     httppcsurface eine PC-Ansicht vorgibt
+  char     restplatz[USERDBREST];   // 87 Restplatz -> USERDBREST definieren!!
 
   short unsigned filepos_old;       //  2 Position im Userfile (altes Format)
   short unsigned nextsamehash_old;  //  2 Link Hashliste (altes Format)

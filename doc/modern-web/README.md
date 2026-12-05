@@ -72,7 +72,13 @@ Mit `httppcsurface <Nr>` in `init.bcm` (Nummern wie bei `a ht`, also 1 bis 6;
 0 = aus) bekommen Windows- und Linux-PCs eine eigene Ansicht, zum Beispiel
 die klassische. Smartphones, Tablets und Macs sehen weiter die Vorgabe aus
 `defhttpsurface`. Erkannt wird das am Browser (User-Agent), ohne JavaScript.
-Wer selbst mit `a ht <Nr>` eine Ansicht gewählt hat, behält sie überall.
+Jeder angemeldete Benutzer kann die Ansicht in jeder Oberfläche ganz unten
+unter "Ansicht:" umstellen. Das wirkt sofort und wird am Benutzerkonto
+gespeichert (kein Cookie). Ist `httppcsurface` gesetzt, merkt sich die Box
+zwei Werte je Benutzer: einen für Windows-/Linux-PCs und einen für
+Smartphone, Tablet und Mac. Gäste teilen sich ein Konto und können deshalb
+nichts umstellen. `a ht <Nr>` setzt weiterhin den Wert für Mobilgeräte bzw.
+für alle Geräte, wenn `httppcsurface` aus ist.
 
 ## Alle Benutzer auf die Vorgabe umstellen
 
@@ -143,6 +149,7 @@ The classic surfaces stay unchanged and can still be selected.
 
 * Users: `a ht 5` (Aurora), `a ht 4` (modern, simple) or `a ht 1/2/3` (classic).
 * Aurora colours: `http/aurora.css`; `defhttpsurface 4` makes Aurora the default.
+* Every logged-in user can switch the surface at the bottom of each page ("View:"); it takes effect at once and is stored in the user record (no cookie), separately for PCs and for phones/tablets/Macs when `httppcsurface` is set.
 * `httppcsurface <n>` (1..6, 0 = off): separate surface for Windows/Linux PCs; phones, tablets and Macs keep the default.
 * "Klar" (`a ht 6`, `defhttpsurface 5`): bright and tidy, few main entries, message lists as rows; colours in `http/klar.css`.
 * Sysop: `defhttpsurface 3` in `init.bcm` makes it the default
