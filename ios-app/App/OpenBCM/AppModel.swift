@@ -12,8 +12,39 @@ struct BoxProfile: Codable, Hashable, Identifiable {
     var host: String
     var port: Int
     var callsign: String
+    /// https (mailbox behind a web server with a certificate).
+    var secure = false
 
-    var title: String { name.isEmpty ? host : name }
+    init(name: String, host: String, port: Int, callsign: String, secure: Bool = false) {
+        self.name = name
+        self.host = host
+        self.port = port
+        self.callsign = callsign
+        self.secure = secure
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        host = try c.decode(String.self, forKey: .host)
+        port = try c.decode(Int.self, forKey: .port)
+        callsign = try c.decode(String.self, forKey: .callsign)
+        secure = try c.decodeIfPresent(Bool.self, forKey: .secure) ?? false
+    }
+
+    /// The name, in capitals if it is a callsign (`db0ffl` → `DB0FFL`).
+    var title: String {
+        let text = name.isEmpty ? host : name
+        let isCallsign = text.count <= 10 && text.contains(where: \.isNumber)
+            && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        return isCallsign ? text.uppercased() : text
+    }
+
+    /// Address as shown in lists (`44.149.16.7:8080`, `https://db0ffl.de`).
+    var address: String {
+        secure ? "https://\(host)" + (port == 443 ? "" : ":\(port)") : "\(host):\(port)"
+    }
 }
 
 /// A list the app shows: the newest bulletins, the personal mailbox or a board.
@@ -101,7 +132,8 @@ final class AppModel {
 
     func client(for profile: BoxProfile, password: String? = nil) -> BoxClient {
         BoxClient(account: BoxAccount(host: profile.host, port: profile.port, callsign: profile.callsign,
-                                      password: password ?? self.password(for: profile)))
+                                      password: password ?? self.password(for: profile),
+                                      secure: profile.secure))
     }
 
     private func storeProfiles() {
@@ -208,10 +240,36 @@ final class AppModel {
             return "Die Adresse der Mailbox ist ungültig."
         case BoxError.invalidName(let name):
             return "„\(name)“ ist kein gültiger Name."
-        case BoxError.network(let text):
-            return "Keine Verbindung zur Mailbox. \(text)"
+        case BoxError.network(let code, _):
+            return networkText(code)
         default:
             return error.localizedDescription
+        }
+    }
+
+    /// German texts for `URLError` codes; the system texts follow the
+    /// app's languages and are often English.
+    private static func networkText(_ code: Int) -> String {
+        switch URLError.Code(rawValue: code) {
+        case .notConnectedToInternet, .dataNotAllowed:
+            return "Keine Internetverbindung. Bereits geladene Nachrichten kannst du weiter lesen."
+        case .timedOut:
+            return "Die Mailbox antwortet nicht. Vielleicht ist sie gerade nicht erreichbar oder die Verbindung ist zu langsam."
+        case .cannotFindHost, .dnsLookupFailed:
+            return "Die Adresse der Mailbox wurde nicht gefunden. Bitte prüfe sie in den Einstellungen."
+        case .cannotConnectToHost:
+            return "Die Mailbox nimmt keine Verbindung an. Stimmen Adresse und Port?"
+        case .networkConnectionLost:
+            return "Die Verbindung zur Mailbox ist abgebrochen. Bitte versuche es noch einmal."
+        case .appTransportSecurityRequiresSecureConnection:
+            return "iOS hat die unverschlüsselte Verbindung blockiert."
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
+            return "Die sichere Verbindung (https) ist fehlgeschlagen. Versuche es mit http."
+        case .cancelled:
+            return "Abgebrochen."
+        default:
+            return "Keine Verbindung zur Mailbox (Fehler \(code))."
         }
     }
 

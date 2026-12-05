@@ -25,7 +25,7 @@ struct SettingsView: View {
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(profile.title).foregroundStyle(.primary)
-                                    Text("\(profile.callsign) · \(profile.host):\(String(profile.port))")
+                                    Text("\(profile.callsign) · \(profile.address)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }

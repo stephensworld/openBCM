@@ -47,9 +47,10 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # Packet-radio mailboxes are run by many different people and only
         # speak plain http; their addresses are entered by the user.
+        # NSAllowsLocalNetworking must not be set here: iOS ignores
+        # NSAllowsArbitraryLoads as soon as it is present.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Die App verbindet sich mit deiner Packet-Radio-Mailbox, auch wenn sie in deinem Heimnetz steht.
         UILaunchScreen: {}
         UIApplicationSceneManifest:

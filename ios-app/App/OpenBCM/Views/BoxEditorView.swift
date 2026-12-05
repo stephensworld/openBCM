@@ -36,11 +36,13 @@ struct BoxEditorView: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
-                    TextField("Name (frei wählbar)", text: $name)
+                    TextField("Name, z. B. DB0FFL", text: $name)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
                 } header: {
                     Text("Mailbox")
                 } footer: {
-                    Text("Die Web-Schnittstelle von OpenBCM läuft meist auf Port 8080.")
+                    Text("Die Web-Schnittstelle von OpenBCM läuft meist auf Port 8080. Steht die Mailbox hinter einem Webserver mit Zertifikat, schreibe https:// vor die Adresse.")
                 }
 
                 Section {
@@ -105,20 +107,26 @@ struct BoxEditorView: View {
 
     // MARK: Input
 
-    /// Host and port from the address field; accepts `http://host:port/`.
-    private var parsed: (host: String, port: Int)? {
+    /// Host, port and https from the address field; accepts
+    /// `host`, `host:port`, `http://host:port/` and `https://host`.
+    private var parsed: (host: String, port: Int, secure: Bool)? {
         var text = address.trimmingCharacters(in: .whitespaces)
-        for scheme in ["http://", "https://"] where text.lowercased().hasPrefix(scheme) {
-            text.removeFirst(scheme.count)
+        var secure = false
+        if text.lowercased().hasPrefix("https://") {
+            secure = true
+            text.removeFirst(8)
+        } else if text.lowercased().hasPrefix("http://") {
+            text.removeFirst(7)
         }
         if let slash = text.firstIndex(of: "/") { text = String(text[..<slash]) }
-        var portNumber = Int(port.trimmingCharacters(in: .whitespaces)) ?? 8080
+        let typedPort = Int(port.trimmingCharacters(in: .whitespaces))
+        var portNumber = secure ? (typedPort == 8080 || typedPort == nil ? 443 : typedPort!) : (typedPort ?? 8080)
         if let colon = text.lastIndex(of: ":"), let p = Int(text[text.index(after: colon)...]) {
             portNumber = p
             text = String(text[..<colon])
         }
         guard !text.isEmpty, !text.contains(" "), (1...65535).contains(portNumber) else { return nil }
-        return (text, portNumber)
+        return (text.lowercased(), portNumber, secure)
     }
 
     private var isValid: Bool {
@@ -131,6 +139,7 @@ struct BoxEditorView: View {
         p.name = name.trimmingCharacters(in: .whitespaces)
         p.host = parsed.host
         p.port = parsed.port
+        p.secure = parsed.secure
         p.callsign = callsign.trimmingCharacters(in: .whitespaces).uppercased()
         return p
     }
@@ -138,7 +147,7 @@ struct BoxEditorView: View {
     private func fill() {
         guard let profile else { return }
         name = profile.name
-        address = profile.host
+        address = profile.secure ? "https://" + profile.host : profile.host
         port = String(profile.port)
         callsign = profile.callsign
         password = model.password(for: profile)

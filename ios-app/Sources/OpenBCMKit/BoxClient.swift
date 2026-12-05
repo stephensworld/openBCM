@@ -12,10 +12,13 @@ public struct BoxAccount: Hashable, Codable, Sendable {
     public var port: Int
     public var callsign: String
     public var password: String
+    /// https instead of http, for mailboxes behind a web server with a certificate.
+    public var secure: Bool
 
-    public init(host: String, port: Int = 8080, callsign: String, password: String) {
+    public init(host: String, port: Int = 8080, callsign: String, password: String, secure: Bool = false) {
         self.host = host.trimmingCharacters(in: .whitespaces)
         self.port = port
+        self.secure = secure
         self.callsign = callsign.trimmingCharacters(in: .whitespaces).uppercased()
         self.password = password
     }
@@ -34,8 +37,9 @@ public enum BoxError: Error, Equatable, Sendable {
     case invalidAddress
     /// A board name or callsign with characters the mailbox does not accept.
     case invalidName(String)
-    /// No connection (offline, timeout, host unknown); carries the system's words.
-    case network(String)
+    /// No connection; `code` is the `URLError` code (offline, timeout,
+    /// host unknown, ...), `text` the system's words.
+    case network(code: Int, text: String)
 }
 
 /// One HTTP exchange; replaced by a fake in tests.
@@ -65,7 +69,8 @@ public struct URLSessionTransport: BoxTransport {
         try await withCheckedThrowingContinuation { continuation in
             let task = session.dataTask(with: request) { data, response, error in
                 if let error {
-                    continuation.resume(throwing: BoxError.network(error.localizedDescription))
+                    let code = (error as? URLError)?.errorCode ?? (error as NSError).code
+                    continuation.resume(throwing: BoxError.network(code: code, text: error.localizedDescription))
                 } else {
                     continuation.resume(returning: (data ?? Data(), (response as? HTTPURLResponse)?.statusCode ?? 0))
                 }
@@ -169,7 +174,7 @@ public struct BoxClient: Sendable {
 
     func makeRequest(path: String, query: [(String, String)]) throws -> URLRequest {
         var components = URLComponents()
-        components.scheme = "http"
+        components.scheme = account.secure ? "https" : "http"
         components.host = account.host
         components.port = account.port
         components.path = path
