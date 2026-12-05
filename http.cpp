@@ -1740,6 +1740,18 @@ void httpd::put_modern_homepage (void)
                && (e = stristr(a, "</a>")) != NULL)
         {
           e += 4;
+          { // Impressum/Datenschutz stehen schon in der Fusszeile
+            char c0 = *e;
+            *e = 0;
+            int legal = stristr(a, "impressum") || stristr(a, "imprint")
+                        || stristr(a, "datenschutz") || stristr(a, "privacy");
+            *e = c0;
+            if (legal)
+            {
+              p = e;
+              continue;
+            }
+          }
           if (! head)
           {
             html_putf("<h3>%s</h3>\n", LNG("Weitere", "More"));
