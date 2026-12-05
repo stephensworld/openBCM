@@ -680,7 +680,7 @@ void reorguser (int delempty)
 					      ux.call, "FBBHCEKMODE");
 #endif
 		errors += reorguser_chkfixchr(&ux.httpsurface,
-					      5, 0,
+					      6, 0,
 					      ux.call, "HTTPSURFACE");
 		if (surfacereset)
 			ux.httpsurface = 0;

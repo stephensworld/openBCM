@@ -580,6 +580,7 @@ typedef struct user_t
                                     //     3=>alte Oberflaeche ohne Frames und ohne CSS-Support
                                     //     4=>moderne Oberflaeche (responsive, HTML5)
                                     //     5=>Design "Aurora"
+                                    //     6=>Design "Klar" (hell, uebersichtlich)
   char     restplatz[USERDBREST];   // 88 Restplatz -> USERDBREST definieren!!
 
   short unsigned filepos_old;       //  2 Position im Userfile (altes Format)
@@ -1369,6 +1370,7 @@ typedef struct tvar_t : public task_t
   int      outbindex;
   int      outbmax;
   int      http;
+  int      httprows;  // 1: Listen als HTML-Zeilen (Design "Klar")
   int      ftp;
   unsigned charset;
   jmp_buf  io_mem_jmp;
@@ -2745,6 +2747,11 @@ enum
 //****************************
 void            mblogin_http(char *);
 void            html_putf(char *format, ...);
+int             http_rows(void);
+void            http_msgrow(char *board, unsigned long num, char *from,
+                            char *to, time_t t, char *subj, int isnew,
+                            int link);
+void            http_msghead(char *subj, char *from, char *to, time_t t);
 int             isamprnet(char *ip);
 
 //****************************

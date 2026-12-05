@@ -44,17 +44,21 @@
 //                login cookie (init.bcm: httpcookie), config files
 //                http/modern.css, http/modernmenu.txt, http/modernhome.html
 //20261205 DL4STE added "Aurora" design (HTTP-Surface 5), http/aurora.css
+//20261205 DL4STE added "Klar" design (HTTP-Surface 6), http/klar.css
 
 #include "baycom.h"
 #include "http_modern.h"
 #include "http_aurora.h"
+#include "http_klar.h"
 #define BGCOL "\"#FFFFFF\""
 #define HTTPSIGSTR "OBCMHTTPD"
 // internal number of the modern surface (user setting "a ht 4")
 #define HTTP_MODERN 3
 // internal number of the "Aurora" design (user setting "a ht 5")
 #define HTTP_AURORA 4
-#define IS_MODERN(s) ((s) == HTTP_MODERN || (s) == HTTP_AURORA)
+// internal number of the "Klar" design (user setting "a ht 6")
+#define HTTP_KLAR 5
+#define IS_MODERN(s) ((s) == HTTP_MODERN || (s) == HTTP_AURORA || (s) == HTTP_KLAR)
 
 // Anmeldung per Formular (statt Passwortfenster des Browsers) ist aktiv,
 // wenn die moderne Oberflaeche Vorgabe ist und Cookies erlaubt sind.
@@ -690,6 +694,7 @@ void httpd::get_request (void)
                 || ! strcmp(file, "http/privacy.html")
                 || ! strcmp(file, "http/modern.css")
                 || ! strcmp(file, "http/aurora.css")
+                || ! strcmp(file, "http/klar.css")
                 || ! strcmp(file, "http/favicon.png")
                 || ! strcmp(file, "http/logo.gif")))
   {
@@ -1561,6 +1566,7 @@ static int http_file_exists (const char *name)
 /*---------------------------------------------------------------------------*/
 
 static int cur_aurora = 0;   // aktuelle Seite im Aurora-Design
+static int cur_klar = 0;     // aktuelle Seite im Design "Klar"
 
 static const char *aurora_icon (const char *name)
 //*************************************************************************
@@ -1699,6 +1705,14 @@ void httpd::generate_modern_css (void)
     s_fclose(cssfile);
     trace(report, "generate_css", "default http/aurora.css created");
   }
+  if (! http_file_exists("http/klar.css")
+      && (cssfile = s_fopen("http/klar.css", "sat")) != NULL)
+  {
+    for (i = 0; klar_css_default[i]; i++)
+      fputs(klar_css_default[i], cssfile);
+    s_fclose(cssfile);
+    trace(report, "generate_css", "default http/klar.css created");
+  }
   if (http_file_exists("http/modern.css")) return;
   cssfile = s_fopen("http/modern.css", "sat");
   if (! cssfile) return;
@@ -1749,7 +1763,10 @@ void httpd::put_modern_head (char *title)
   html_putf("<title>%s - ", m.boxname);
   html_putesc(title);
   cur_aurora = (httpsurface == HTTP_AURORA);
-  if (cur_aurora)
+  cur_klar = (httpsurface == HTTP_KLAR);
+  if (cur_klar)
+    html_puts("</title>\n<link rel=\"stylesheet\" href=\"/klar.css\">\n");
+  else if (cur_aurora)
     html_puts("</title>\n<meta name=\"theme-color\" content=\"#4f46e5\">\n"
               "<link rel=\"stylesheet\" href=\"/aurora.css\">\n");
   else
@@ -1759,8 +1776,9 @@ void httpd::put_modern_head (char *title)
               "<link rel=\"apple-touch-icon\" href=\"/favicon.png\">\n");
   else if (http_file_exists("http/logo.gif"))
     html_puts("<link rel=\"icon\" href=\"/logo.gif\">\n");
-  html_puts(cur_aurora ? "</head>\n<body class=\"aurora\">\n"
-                       : "</head>\n<body class=\"modern\">\n");
+  html_puts(cur_klar ? "</head>\n<body class=\"klar\">\n"
+            : cur_aurora ? "</head>\n<body class=\"aurora\">\n"
+                         : "</head>\n<body class=\"modern\">\n");
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1778,6 +1796,44 @@ void httpd::put_modern_homepage (void)
   char *sep;
   int guest = is_guest();
 
+  cur_klar = (httpsurface == HTTP_KLAR);
+  b->httprows = cur_klar;
+  *cmdval = 0;
+  if (! stricmp(uri, "/cmd")) get_postarea("cmd=", cmdval, 59);
+  if (cur_klar)
+  {
+    // Design "Klar": Kopf, wenige Hauptpunkte, alles Weitere unter "Mehr"
+    int tab = 0;
+    if (! strcmp(uri, "/")) tab = 1;
+    else if (! strnicmp(cmdval, "d -20", 5) || ! stricmp(cmdval, "d n")) tab = 2;
+    else if (! strnicmp(cmdval, "c ", 2)) tab = 3;
+    else if (! stricmp(cmdval, "d b")) tab = 4;
+    cur_aurora = 0;
+    html_puts("<input type=\"checkbox\" id=\"navtgl\" class=\"navtgl\">\n"
+              "<header class=\"bar\">\n<a class=\"brand\" href=\"/\">");
+    if (http_file_exists("http/logo.gif"))
+      html_puts("<img src=\"/logo.gif\" alt=\"\">");
+    html_putf("<span><b>%s</b>", m.boxname);
+    html_putf("<small>%s</small></span></a>\n", m.boxheader);
+    html_putf("<span class=\"who\">%s <b>%s</b></span>\n",
+              LNG("Angemeldet:", "Logged in:"), u->call);
+    html_puts("<a class=\"write\" href=\"/send\">");
+    put_icon("edit");
+    html_putf("%s</a>\n</header>\n<nav class=\"tabs\"><div>",
+              guest ? LNG("An Sysop", "To sysop") : LNG("Schreiben", "Write"));
+    html_putf("<a href=\"/\"%s>Start</a>", tab == 1 ? " class=\"on\"" : "");
+    if (! guest)
+      html_putf("<a href=\"/cmd?cmd=d+-20\"%s>%s</a>",
+                tab == 2 ? " class=\"on\"" : "", LNG("Eingang", "Inbox"));
+    html_putf("<a href=\"/cmd?cmd=c+300\"%s>%s</a>",
+              tab == 3 ? " class=\"on\"" : "", LNG("Neues", "News"));
+    html_putf("<a href=\"/cmd?cmd=d+b\"%s>%s</a>",
+              tab == 4 ? " class=\"on\"" : "", LNG("Rubriken", "Boards"));
+    html_putf("<label for=\"navtgl\">%s</label></div></nav>\n",
+              LNG("Mehr", "More"));
+  }
+  else
+  {
   // Kopfleiste
   html_puts("<input type=\"checkbox\" id=\"navtgl\" class=\"navtgl\">\n"
             "<header class=\"bar\">\n");
@@ -1809,9 +1865,29 @@ void httpd::put_modern_homepage (void)
   }
   html_putf("<span class=\"who\">%s</span>\n</header>\n", u->call);
 
+  }
   // Menue
   html_puts("<div class=\"layout\">\n<nav class=\"side\">\n");
+  if (cur_klar)
+  {
+    html_puts("<form class=\"cmd\" method=\"get\" action=\"/cmd\">"
+              "<input name=\"cmd\" autocapitalize=\"off\" autocomplete=\"off\" "
+              "autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\" value=\"");
+    html_putesc(cmdval);
+    html_putf("\" placeholder=\"%s\" aria-label=\"%s\">",
+              LNG("Mailbox-Befehl, z.B. d b", "Mailbox command, e.g. d b"),
+              LNG("Befehl", "Command"));
+    html_putf("<button type=\"submit\">%s</button></form>\n",
+              LNG("Ausf&uuml;hren", "Run"));
+  }
   html_putf("<h3>%s</h3>\n", LNG("Nachrichten", "Mail"));
+  if (cur_klar)
+  { // die Hauptpunkte stehen schon oben in der Leiste
+    if (! guest)
+      modern_link("/cmd?cmd=d+n", LNG("Nur ungelesene Post", "Unread mail only"));
+  }
+  else
+  {
   if (! guest)
   {
     modern_link("/cmd?cmd=d+n", LNG("Neue Nachrichten", "New mail"));
@@ -1822,6 +1898,7 @@ void httpd::put_modern_homepage (void)
     modern_link("/send", LNG("Nachricht an Sysop", "Mail to sysop"));
   modern_link("/cmd?cmd=c+300", LNG("Neueste Bulletins", "Newest bulletins"));
   modern_link("/cmd?cmd=d+b", LNG("Rubriken", "Boards"));
+  }
   modern_link("/cmd?cmd=d+baybox+-30", LNG("OpenBCM-News", "OpenBCM news"));
   if (! guest)
     modern_link("/cmd?cmd=ct", LNG("Checkzeit setzen", "Set check time"));
@@ -1946,18 +2023,20 @@ void httpd::put_modern_homepage (void)
 #endif
   if (! guest)
   {
-    if (cur_aurora)
+    if (! cur_klar)
+      modern_link("/cmd?cmd=a+ht+6", LNG("Design Klar (hell)", "Design Klar (bright)"));
+    if (! cur_aurora)
+      modern_link("/cmd?cmd=a+ht+5", LNG("Design Aurora", "Design Aurora"));
+    if (cur_aurora || cur_klar)
       modern_link("/cmd?cmd=a+ht+4", LNG("Schlichtes Design", "Simple design"));
-    else
-      modern_link("/cmd?cmd=a+ht+5", LNG("Neues Design (Aurora)", "New design (Aurora)"));
     modern_link("/cmd?cmd=a+ht+2", LNG("Klassische Ansicht", "Classic view"));
   }
   modern_link("/logout", LNG("Abmelden", "Log out"));
   html_puts("</nav>\n<main>\n");
 
   // Befehlszeile, zuletzt ausgefuehrter Befehl bleibt stehen
-  *cmdval = 0;
-  if (! stricmp(uri, "/cmd")) get_postarea("cmd=", cmdval, 59);
+  if (! cur_klar)
+  {
   html_puts("<form class=\"cmd\" method=\"get\" action=\"/cmd\">"
             "<input name=\"cmd\" autocapitalize=\"off\" autocomplete=\"off\" "
             "autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\" value=\"");
@@ -1967,7 +2046,49 @@ void httpd::put_modern_homepage (void)
             LNG("Befehl", "Command"));
   html_putf("<button type=\"submit\">%s</button></form>\n",
             LNG("Ausf&uuml;hren", "Run"));
+  }
 
+  // Startseite: Design "Klar" mit wenigen, grossen Eintraegen
+  if (cur_klar && ! strcmp(uri, "/"))
+  {
+    html_putf("<section class=\"hello\"><h1>%s, %s!</h1>", LNG("Hallo", "Hello"),
+              *u->name ? u->name : u->call);
+    html_putf("<p>%s</p></section>\n",
+              LNG("Was m&ouml;chtest du tun?", "What would you like to do?"));
+    html_puts("<div class=\"tiles\">\n");
+    if (! guest)
+    {
+      html_puts("<a href=\"/cmd?cmd=d+-20\">"); put_icon("inbox");
+      html_putf("%s<small>%s</small></a>\n", LNG("Meine Nachrichten", "My mail"),
+                LNG("Post lesen, die an dich geschickt wurde", "Read mail sent to you"));
+    }
+    html_puts("<a href=\"/cmd?cmd=c+300\">"); put_icon("spark");
+    html_putf("%s<small>%s</small></a>\n", LNG("Neues aus den Rubriken", "Newest bulletins"),
+              LNG("Die neuesten Beitr&auml;ge aller Rubriken", "The latest posts of all boards"));
+    html_puts("<a href=\"/cmd?cmd=d+b\">"); put_icon("layers");
+    html_putf("%s<small>%s</small></a>\n", LNG("Rubriken", "Boards"),
+              LNG("Nach Themen st&ouml;bern", "Browse by topic"));
+    html_puts("<a href=\"/send\">"); put_icon("edit");
+    if (guest)
+      html_putf("%s<small>%s</small></a>\n", LNG("Nachricht an den Sysop", "Mail to sysop"),
+                LNG("Frage oder Zugang anfordern", "Ask a question or request access"));
+    else
+      html_putf("%s<small>%s</small></a>\n", LNG("Nachricht schreiben", "Write mail"),
+                LNG("An ein Rufzeichen oder in eine Rubrik", "To a callsign or a board"));
+    html_puts("<a href=\"/cmd?cmd=h+httpnewbie\">"); put_icon("help");
+    html_putf("%s<small>%s</small></a>\n", LNG("Hilfe", "Help"),
+              LNG("Erste Schritte in der Mailbox", "First steps in the mailbox"));
+    html_puts("</div>\n");
+    f = s_fopen("http/modernhome.html", "lrt");
+    if (f)
+    {
+      html_puts("<div class=\"card\">\n");
+      while (fgets(line, LINELEN, f)) html_puts(line);
+      s_fclose(f);
+      html_puts("</div>\n");
+    }
+  }
+  else
   // Startseite: Schnellzugriff und optionaler Begruessungstext
   if (! strcmp(uri, "/"))
   {
@@ -2086,7 +2207,9 @@ void httpd::put_modern_error (char *phrase)
 //*************************************************************************
 {
   char guestpw_[NAMELEN+5];
-  int aurora = (httpsurface == HTTP_AURORA || m.defhttpsurface == HTTP_AURORA);
+  int klar = (httpsurface == HTTP_KLAR || m.defhttpsurface == HTTP_KLAR);
+  int aurora = (klar || httpsurface == HTTP_AURORA
+                || m.defhttpsurface == HTTP_AURORA);
 
   html_puts("<!DOCTYPE html>\n<html><head><meta charset=\"iso-8859-1\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, "
@@ -2095,6 +2218,11 @@ void httpd::put_modern_error (char *phrase)
   html_putf("<title>%s</title>\n", m.boxname);
   if (aurora)
   {
+    if (klar)
+      html_puts("<link rel=\"stylesheet\" href=\"/klar.css\">\n"
+                "</head>\n<body class=\"klar\"><div class=\"auth\">"
+                "<div class=\"box\">\n");
+    else
     html_puts("<meta name=\"theme-color\" content=\"#4f46e5\">\n"
               "<link rel=\"stylesheet\" href=\"/aurora.css\">\n"
               "</head>\n<body class=\"aurora\"><div class=\"auth\">"
@@ -2972,6 +3100,75 @@ void httpd::start_http (char *name)
   else put_header(NULL);
   if (strcmp(sign1, "STARTHTTP"))
     trace(fatal, "httpd", "sig starthttp broken");
+}
+
+/*---------------------------------------------------------------------------*/
+
+void http_msghead (char *subj, char *from, char *to, time_t t)
+//*************************************************************************
+//
+// Kopf einer Nachricht im Design "Klar"; oeffnet den einklappbaren
+// Bereich fuer die technischen Kopfzeilen (wird in read.cpp geschlossen)
+//
+//*************************************************************************
+{
+  html_puts("<span class=\"mhead\"><b>");
+  if (subj && *subj) html_putesc(subj);
+  else html_puts("(-)");
+  html_puts("</b><span>");
+  html_puts(modern_de() ? "Von " : "From ");
+  html_putesc(from);
+  html_puts(modern_de() ? " an " : " to ");
+  html_putesc(to);
+  html_putf(" &middot; %s</span></span>", datestr(t, 10));
+  html_putf("<details class=\"tech\"><summary>%s</summary>",
+            modern_de() ? "Technische Angaben" : "Technical details");
+}
+
+/*---------------------------------------------------------------------------*/
+
+int http_rows (void)
+//*************************************************************************
+//
+// 1, wenn Listen im Design "Klar" als Zeilen statt als Text kommen
+//
+//*************************************************************************
+{
+  return b->http == 2 && b->httprows;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void http_msgrow (char *board, unsigned long num, char *from, char *to,
+                  time_t t, char *subj, int isnew, int link)
+//*************************************************************************
+//
+// Eine Nachricht in einer Liste (Design "Klar"): Titel gross, darunter
+// Absender, Ziel, Datum und Nummer
+//
+//*************************************************************************
+{
+  if (link)
+    html_putf("<a class=\"msg%s\" href=\"/cmd?cmd=READ+%s+%lu\"><b>",
+              isnew ? " new" : "", board, num);
+  else
+    html_putf("<span class=\"msg%s\"><b>", isnew ? " new" : "");
+  if (subj && *subj) html_putesc(subj);
+  else html_puts("(-)");
+  html_puts("</b><span>");
+  if (from && *from)
+  {
+    html_putesc(from);
+    if (to && *to) html_puts(" &rarr; ");
+    else html_puts(" &middot; ");
+  }
+  if (to && *to)
+  {
+    html_putesc(to);
+    html_puts(" &middot; ");
+  }
+  html_putf("%s &middot; Nr. %lu</span>", datestr(t, 1), num);
+  html_puts(link ? "</a>" : "</span>");
 }
 
 /*---------------------------------------------------------------------------*/

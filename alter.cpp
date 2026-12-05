@@ -1720,8 +1720,8 @@ int mbalter (char *bef, char *selektor, char *call)
            if (*selektor)
            {
              int h = atoi(selektor);
-             if (h < 0 || h > 5)
-               putf("Syntax: ALTER HTTPSURFACE 0 | 1 | 2 | 3 | 4 | 5\n");
+             if (h < 0 || h > 6)
+               putf("Syntax: ALTER HTTPSURFACE 0 | 1 | 2 | 3 | 4 | 5 | 6\n");
              else
              {
                u->httpsurface = h;
@@ -1734,6 +1734,7 @@ int mbalter (char *bef, char *selektor, char *call)
                  case 3: putf(ms(m_httpsurface3)); break;
                  case 4: putf("(modern, responsive)"); break;
                  case 5: putf("(Aurora)"); break;
+                 case 6: putf("(Klar)"); break;
                }
                putf(" ");
                putf(ms(m_saved));
@@ -1752,6 +1753,7 @@ int mbalter (char *bef, char *selektor, char *call)
                case 3: putf(ms(m_httpsurface3)); break;
                case 4: putf("(modern, responsive)"); break;
                case 5: putf("(Aurora)"); break;
+                 case 6: putf("(Klar)"); break;
              }
            }
          } break;

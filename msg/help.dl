@@ -339,6 +339,7 @@ Legt das Aussehen der HTTP-Oberflaeche fest.
    3 -> aktiviert die schlichte Oberflaeche ohne Frames und ohne CSS-Support
    4 -> aktiviert die moderne Oberflaeche (Smartphone-tauglich, Dunkelmodus)
    5 -> aktiviert das Design "Aurora" (modern, mit Symbolen und Verlaeufen)
+   6 -> aktiviert das Design "Klar" (hell, freundlich, uebersichtlich)
 
 Beispiel:       a ht 0
 
@@ -1752,6 +1753,7 @@ die HTTP-Oberflaeche der Mailbox auswaehlen:
   defhttps 2   einfache Oberflaeche ohne Frames und ohne CSS-Support
   defhttps 3   moderne Oberflaeche (responsive, Smartphone, Dunkelmodus)
   defhttps 4   Design "Aurora" (Farben in http/aurora.css)
+  defhttps 5   Design "Klar" (Farben in http/klar.css)
 
 Die moderne Oberflaeche wird ueber diese Dateien angepasst:
   http/modern.css       Farben und Aussehen (wird einmalig erzeugt)

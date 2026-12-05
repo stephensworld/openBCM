@@ -309,6 +309,15 @@ static void near dir_line (unsigned long lfd, char *dirline)
   if (b->replied == '1') flag = 'r';
   if (b->fwdhold != '!') flag = 'H'; //display hold flag (db1ras)
   if (b->geloescht) flag = b->geloescht;
+#ifdef __FLAT__
+  if (http_rows())
+  { // Design "Klar": Zeile mit Titel, Absender und Datum
+    http_msgrow(b->boardname, lfd, b->herkunft, NULL, timed, b->betreff,
+                b->usermail && flag == ')', ! (b->opt & o_u));
+    waitfor(e_ticsfull);
+    return;
+  }
+#endif
   if (b->opt & o_k)
     sprintf(line, "%c ", flag);
   else
@@ -602,6 +611,35 @@ static void near dir_boards (char *selektor)
   {
     putf(ms(m_dirofbulletins));
     //trace(report, name, "size %d", treelen);
+#ifdef __FLAT__
+    if (http_rows())
+    { // Design "Klar": je Hauptrubrik eine Zeile, Unterrubriken als Knoepfe
+      int grp = 0;
+      for (i = 0; i < treelen; i++)
+      {
+        if (! b->sysop && strstr(tree[i].name, "TMP") == tree[i].name)
+          continue;
+        char *sl = strchr(tree[i].name, '/');
+        if (sl)
+        {
+          if (! b->sysop && strlen(sl) < 3) continue;
+          if (! grp) { html_putf("<span class=\"bgrp\">"); grp = 1; }
+          html_putf("<a href=\"/cmd?cmd=d+%s+-50\">%s</a>", sl + 1, sl + 1);
+        }
+        else if ((strlen(tree[i].name) != 1) || b->sysop)
+        {
+          if (grp) html_putf("</span>");
+          html_putf("<span class=\"bgrp\"><a class=\"bmain\" "
+                    "href=\"/cmd?cmd=d+%s+-50\">%s</a>",
+                    tree[i].name, tree[i].name);
+          grp = 1;
+        }
+        if (testabbruch()) break;
+      }
+      if (grp) html_putf("</span>");
+      return;
+    }
+#endif
     for (i = 0; i < treelen; i++)
     {
       if ( b->sysop || strstr(tree[i].name, "TMP") != tree[i].name)
@@ -858,7 +896,7 @@ static int near putdirkopf (void)
     if (! m.altboardinfo) putf(":\n");
     if (! is_user) board_info(b->boardfullname);
     if (m.altboardinfo) putf(":\n");
-    if (b->opt & o_j)
+    if ((b->opt & o_j) && ! http_rows())
     {
       putf("  ");
       putf(ms(m_list_nr));

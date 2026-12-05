@@ -1345,6 +1345,25 @@ static void read_file (int mode)
     else if (mode == 3) b->opt = o_x; //overwrite all options (db1ras)
     else if (mode == 4) b->opt |= o_q; //HTTP binread
 #endif
+#ifdef __FLAT__
+    // Design "Klar": Titel, Absender und Datum gross voranstellen, die
+    // technischen Kopfzeilen danach einklappbar
+    int klarhead = (http_rows() && mode == 0 && ! (b->opt & o_q));
+    if (klarhead)
+    {
+      long pos = ftell(f);
+      char sj[BETREFFLEN+1];
+      int c, nl = 0;
+      // zwei Zeilen (Forward- und Leserliste) ueberspringen
+      while (nl < 2 && (c = fgetc(f)) != EOF) if (c == LF) nl++;
+      if (! fgets(sj, BETREFFLEN, f)) *sj = 0;
+      subst1(sj, CR, 0);
+      subst1(sj, LF, 0);
+      cut_blank(sj);
+      fseek(f, pos, SEEK_SET);
+      http_msghead(sj, b->herkunft, b->ziel, fntime);
+    }
+#endif
     if (
 #ifdef __FLAT__
         NOT_BHEADERMODE_AND mode < 2 &&
@@ -1466,6 +1485,9 @@ static void read_file (int mode)
           if (! fgets(b->line, BUFLEN - 1, f)) break;
         }
       fseek(f, bodypos, SEEK_SET);
+#ifdef __FLAT__
+      if (klarhead) html_putf("</details>");
+#endif
     }
     if (mode == 1 && ! (b->opt & o_q))
     {

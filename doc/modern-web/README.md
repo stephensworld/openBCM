@@ -14,6 +14,7 @@ bleiben unverändert erhalten und sind jederzeit wählbar.
 | 3 | 2 | klassisch, schlicht |
 | **4** | **3** | **modern, schlicht** |
 | **5** | **4** | **Aurora (Verläufe, Symbole, Tab-Leiste am Handy)** |
+| **6** | **5** | **Klar (hell, freundlich, wenige Hauptpunkte, Listen als Zeilen)** |
 
 ## Eigenschaften
 
@@ -100,6 +101,17 @@ Abstürzen beim Start.
 
 ## Screenshots
 
+Klar (`a ht 6` / `defhttpsurface 5`): Oben stehen nur Start, Eingang, Neues,
+Rubriken und Mehr. Alles Weitere samt Befehlszeile liegt unter "Mehr".
+Nachrichtenlisten erscheinen als Zeilen mit Titel, Absender und Datum, beim
+Lesen stehen Titel und Absender oben, die technischen Kopfzeilen sind
+eingeklappt. Heller Hintergrund, im Dunkelmodus des Geräts dunkel.
+Farben in `http/klar.css`.
+
+| Smartphone | Liste | PC |
+|---|---|---|
+| ![](screenshots/k2-handy-start.png) | ![](screenshots/k3-handy-neues.png) | ![](screenshots/k10-pc-start.png) |
+
 Aurora:
 
 | Smartphone | Anmeldung | PC |
@@ -123,6 +135,7 @@ The classic surfaces stay unchanged and can still be selected.
 
 * Users: `a ht 5` (Aurora), `a ht 4` (modern, simple) or `a ht 1/2/3` (classic).
 * Aurora colours: `http/aurora.css`; `defhttpsurface 4` makes Aurora the default.
+* "Klar" (`a ht 6`, `defhttpsurface 5`): bright and tidy, few main entries, message lists as rows; colours in `http/klar.css`.
 * Sysop: `defhttpsurface 3` in `init.bcm` makes it the default
   (new installations use it automatically).
 * `httpcookie 0` disables the login cookie completely.

@@ -311,6 +311,7 @@ Configures the look'n'feel of the HTTP surface.
    3 -> activates the simple surface without frames and without CSS support
    4 -> activates the modern surface (mobile friendly, dark mode)
    5 -> activates the "Aurora" design (modern, icons and gradients)
+   6 -> activates the "Klar" design (bright, friendly, tidy)
 
 Example:       a ht 0
 
@@ -1527,6 +1528,7 @@ can be selected:
   defhttps 2   simple surface without frames and without CSS-support
   defhttps 3   modern surface (responsive, smartphone, dark mode)
   defhttps 4   "Aurora" design (colours in http/aurora.css)
+  defhttps 5   "Klar" design (colours in http/klar.css)
 
 The modern surface is configured with these files:
   http/modern.css       colours and look (created once)

@@ -332,6 +332,15 @@ static int checkline (long unsigned lfd, char *dirline,
 #endif
   if (timed >= abwann || (abwann && (lfd == 1)))
   {
+#ifdef __FLAT__
+    if (http_rows())
+    { // Design "Klar": Zeile mit Titel, Absender, Rubrik und Datum
+      if (b->mailtype == 'B' || (b->opt & o_s))
+        http_msgrow(b->ziel, boardnum, b->herkunft, b->ziel, timed,
+                    b->betreff, 0, 1);
+      return OK;
+    }
+#endif
     sprintf(line, "%-7s> %s", b->herkunft, b->ziel);
     if (b->opt & o_x || b->http)
     {
@@ -730,7 +739,7 @@ void mbcheck (char *selektor, time_t abwann)
         if (! u->fbbcheckmode)
         {
 #endif
-          if (b->opt & o_j)
+          if ((b->opt & o_j) && ! http_rows())
           {
             if (b->opt & o_a || b->http)
               putf("     # ");
