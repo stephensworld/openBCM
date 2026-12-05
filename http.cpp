@@ -1815,12 +1815,24 @@ void httpd::put_modern_homepage (void)
       html_puts("<img src=\"/logo.gif\" alt=\"\">");
     html_putf("<span><b>%s</b>", m.boxname);
     html_putf("<small>%s</small></span></a>\n", m.boxheader);
-    html_putf("<span class=\"who\">%s <b>%s</b></span>\n",
-              LNG("Angemeldet:", "Logged in:"), u->call);
-    html_puts("<a class=\"write\" href=\"/send\">");
-    put_icon("edit");
-    html_putf("%s</a>\n</header>\n<nav class=\"tabs\"><div>",
-              guest ? LNG("An Sysop", "To sysop") : LNG("Schreiben", "Write"));
+    if (guest)
+    { // Gaeste: Anmelden deutlich sichtbar oben rechts
+      html_putf("<span class=\"who\">%s</span>\n",
+                LNG("Du liest als Gast", "You are reading as guest"));
+      html_putf("<a class=\"write\" href=\"%s\">",
+                m.httpguestfirst ? "/userlogin" : "/logout");
+      put_icon("login");
+      html_putf("%s</a>\n", LNG("Anmelden", "Log in"));
+    }
+    else
+    {
+      html_putf("<span class=\"who\">%s <b>%s</b></span>\n",
+                LNG("Angemeldet:", "Logged in:"), u->call);
+      html_puts("<a class=\"write\" href=\"/send\">");
+      put_icon("edit");
+      html_putf("%s</a>\n", LNG("Schreiben", "Write"));
+    }
+    html_puts("</header>\n<nav class=\"tabs\"><div>");
     html_putf("<a href=\"/\"%s>Start</a>", tab == 1 ? " class=\"on\"" : "");
     if (! guest)
       html_putf("<a href=\"/cmd?cmd=d+-20\"%s>%s</a>",
@@ -2051,11 +2063,24 @@ void httpd::put_modern_homepage (void)
   // Startseite: Design "Klar" mit wenigen, grossen Eintraegen
   if (cur_klar && ! strcmp(uri, "/"))
   {
-    html_putf("<section class=\"hello\"><h1>%s, %s!</h1>", LNG("Hallo", "Hello"),
-              *u->name ? u->name : u->call);
+    if (guest)
+      html_putf("<section class=\"hello\"><h1>%s</h1>",
+                LNG("Willkommen!", "Welcome!"));
+    else
+      html_putf("<section class=\"hello\"><h1>%s, %s!</h1>", LNG("Hallo", "Hello"),
+                *u->name ? u->name : u->call);
     html_putf("<p>%s</p></section>\n",
               LNG("Was m&ouml;chtest du tun?", "What would you like to do?"));
     html_puts("<div class=\"tiles\">\n");
+    if (guest)
+    {
+      html_putf("<a class=\"hi\" href=\"%s\">",
+                m.httpguestfirst ? "/userlogin" : "/logout");
+      put_icon("login");
+      html_putf("%s<small>%s</small></a>\n", LNG("Anmelden", "Log in"),
+                LNG("Mit Rufzeichen und Passwort: eigene Post lesen und schreiben",
+                    "With callsign and password: read your mail and write"));
+    }
     if (! guest)
     {
       html_puts("<a href=\"/cmd?cmd=d+-20\">"); put_icon("inbox");
@@ -3155,19 +3180,20 @@ void http_msgrow (char *board, unsigned long num, char *from, char *to,
     html_putf("<span class=\"msg%s\"><b>", isnew ? " new" : "");
   if (subj && *subj) html_putesc(subj);
   else html_puts("(-)");
-  html_puts("</b><span>");
+  html_puts("</b>");
+  if (to && *to)
+  { // Rubrik als farbiges Schild
+    html_puts("<i>");
+    html_putesc(to);
+    html_puts("</i>");
+  }
+  html_puts("<span>");
   if (from && *from)
   {
     html_putesc(from);
-    if (to && *to) html_puts(" &rarr; ");
-    else html_puts(" &middot; ");
-  }
-  if (to && *to)
-  {
-    html_putesc(to);
     html_puts(" &middot; ");
   }
-  html_putf("%s &middot; Nr. %lu</span>", datestr(t, 1), num);
+  html_putf("%s</span>", datestr(t, 1));
   html_puts(link ? "</a>" : "</span>");
 }
 
