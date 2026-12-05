@@ -2579,9 +2579,12 @@ void httpd::put_modern_loginform (void)
   html_puts("<form method=\"post\" action=\"/mlogin\">\n"
             "<label>Rufzeichen / Callsign<input name=\"lcall\" "
             "autocomplete=\"username\" autocapitalize=\"characters\" "
-            "spellcheck=\"false\" maxlength=\"9\" required autofocus></label>\n"
+            "autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"next\" "
+            "maxlength=\"9\" required></label>\n"
             "<label>Passwort / Password<input name=\"lpw\" type=\"password\" "
-            "autocomplete=\"current-password\" maxlength=\"20\" required>"
+            "autocomplete=\"current-password\" autocapitalize=\"off\" "
+            "autocorrect=\"off\" spellcheck=\"false\" enterkeyhint=\"go\" "
+            "maxlength=\"20\" required>"
             "</label>\n<button type=\"submit\">Anmelden / Log in</button>\n"
             "</form>\n");
 #ifdef _GUEST
