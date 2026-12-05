@@ -99,11 +99,15 @@ public struct Message: Hashable, Codable, Sendable {
     /// Forwarding lines (`R:261205/2118z @:DB0TST...`) at the start of the text.
     public var routing: [String]
     public var body: String
+    /// Binary part (`/bread/` link); `nil` in messages cached by older versions.
+    public var attachments: [Attachment]?
+
+    public var files: [Attachment] { attachments ?? [] }
 
     public init(ref: MessageRef, from: String, to: String, at: String, date: Date?,
                 time: String?, subject: String, bid: String?, senderName: String?,
                 lines: Int?, bytes: Int?, lifetime: Int?, headers: [HeaderField],
-                routing: [String], body: String) {
+                routing: [String], body: String, attachments: [Attachment] = []) {
         self.ref = ref
         self.from = from
         self.to = to
@@ -119,6 +123,7 @@ public struct Message: Hashable, Codable, Sendable {
         self.headers = headers
         self.routing = routing
         self.body = body
+        self.attachments = attachments
     }
 
     /// True if the text looks like a table or drawing that needs a fixed-width font.
@@ -130,6 +135,35 @@ public struct Message: Hashable, Codable, Sendable {
                 || line.contains("|") || line.contains("+--")
         }
         return Double(aligned.count) / Double(lines.count) >= 0.25
+    }
+}
+
+/// The binary part of a message, as linked from the read page.
+public struct Attachment: Hashable, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case image, sevenPlus, binary
+    }
+
+    /// File name as the mailbox stored it (`webcam.jpg`).
+    public var name: String
+    /// Path on the mailbox, `/bread/webcam.jpg?read=WXCAM+1`.
+    public var path: String
+    public var kind: Kind
+    /// Size as shown by the mailbox, rounded up to whole kBytes.
+    public var sizeKB: Int?
+
+    public init(name: String, path: String, kind: Kind, sizeKB: Int?) {
+        self.name = name
+        self.path = path
+        self.kind = kind
+        self.sizeKB = sizeKB
+    }
+
+    /// Image formats iOS can show, whatever the mailbox calls them.
+    public var isImage: Bool {
+        if kind == .image { return true }
+        let ext = (name as NSString).pathExtension.lowercased()
+        return ["jpg", "jpeg", "png", "gif", "heic", "webp", "bmp"].contains(ext)
     }
 }
 

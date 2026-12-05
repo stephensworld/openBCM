@@ -160,4 +160,21 @@ final class ClientTests: XCTestCase {
             XCTAssertEqual(error, .unauthorized)
         }
     }
+
+    func testDownloadAttachment() async throws {
+        let fake = try FakeTransport()
+        let bytes = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00])
+        fake.answer = (bytes, 200)
+        let client = BoxClient(account: account, transport: fake)
+        let file = Attachment(name: "web cam.jpg", path: "/bread/web cam.jpg?read=WXCAM+1", kind: .image, sizeKB: 1)
+        let data = try await client.download(file)
+        XCTAssertEqual(data, bytes)
+        let request = try XCTUnwrap(fake.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "http://db0tst.example:8080/bread/web%20cam.jpg?read=WXCAM+1")
+        XCTAssertNotNil(request.value(forHTTPHeaderField: "Authorization"))
+        do {
+            _ = try await client.download(Attachment(name: "x", path: "/cmd?cmd=KILL", kind: .binary, sizeKB: nil))
+            XCTFail("only /bread/ paths")
+        } catch BoxError.invalidAddress {}
+    }
 }

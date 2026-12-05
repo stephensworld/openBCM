@@ -109,6 +109,13 @@ public enum Parsers {
         if let end = lines.firstIndex(where: { $0.raw.uppercased().hasPrefix("<BR>") }) {
             lines = Array(lines[..<end])
         }
+        // The binary part stands on its own line as image or link.
+        var attachments: [Attachment] = []
+        lines.removeAll { line in
+            guard let attachment = attachment(in: line.raw) else { return false }
+            if !attachments.contains(attachment) { attachments.append(attachment) }
+            return true
+        }
         guard let startIndex = lines.firstIndex(where: { firstLine.match($0.text) != nil }),
               let first = firstLine.match(lines[startIndex].text) else { return nil }
 
@@ -163,7 +170,33 @@ public enum Parsers {
             lines: counts.flatMap { Int($0[1]) }, bytes: counts.flatMap { Int($0[2]) },
             lifetime: lifetimeTag.match(rest).flatMap { Int($0[1]) },
             headers: headers, routing: routing,
-            body: bodyLines.joined(separator: "\n"))
+            body: bodyLines.joined(separator: "\n"), attachments: attachments)
+    }
+
+    // `<IMG SRC="/bread/x.jpg?read=WXCAM+1" ALT="x.jpg (112 kBytes)">`,
+    // `7plus file: <A HREF="/bread/...">x.7pl</A> (3 kBytes) - parts`,
+    // `Binary file: <A HREF="/bread/...">x.zip</A> (3 kBytes)`.
+    private static let imageTag = Pattern(#"(?i)<img\s+src\s*=\s*"(/bread/[^"]+)""#)
+    private static let fileLink = Pattern(#"(?i)(7plus file|binary file)\s*:\s*<a\s+href\s*=\s*"(/bread/[^"]+)""#)
+    private static let sizeTag = Pattern(#"(?i)\((\d+)\s*kbytes\)"#)
+
+    static func attachment(in raw: String) -> Attachment? {
+        let kind: Attachment.Kind
+        let path: String
+        if let m = imageTag.match(raw) {
+            kind = .image
+            path = PageText.decodeEntities(m[1])
+        } else if let m = fileLink.match(raw) {
+            kind = m[1].lowercased().hasPrefix("7") ? .sevenPlus : .binary
+            path = PageText.decodeEntities(m[2])
+        } else {
+            return nil
+        }
+        var name = String(path.dropFirst("/bread/".count))
+        if let q = name.firstIndex(of: "?") { name = String(name[..<q]) }
+        name = name.removingPercentEncoding ?? name
+        return Attachment(name: name, path: path, kind: kind,
+                          sizeKB: sizeTag.match(raw).flatMap { Int($0[1]) })
     }
 
     // MARK: Send (`/sendok`)

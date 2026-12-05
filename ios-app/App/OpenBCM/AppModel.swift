@@ -216,6 +216,7 @@ final class AppModel {
     func delete(_ profile: BoxProfile) {
         KeychainStore.deletePassword(for: profile.id)
         try? FileManager.default.removeItem(at: contentURL(profile.id))
+        try? FileManager.default.removeItem(at: filesRoot(profile.id))
         profiles.removeAll { $0.id == profile.id }
         drafts.removeAll { $0.profileID == profile.id }
         storeDrafts()
@@ -318,6 +319,12 @@ final class AppModel {
     /// Reads a message, from the cache if it is there (messages do not change).
     func message(_ ref: MessageRef, force: Bool = false) async throws -> Message {
         if !force, let cached = cachedMessage(ref) {
+            // Stored by a version that did not know attachments yet: look
+            // again once, if the mailbox is reachable.
+            if cached.attachments == nil, isOnline,
+               let fresh = try? await message(ref, force: true) {
+                return fresh
+            }
             opened(ref)
             return cached
         }
@@ -355,6 +362,9 @@ final class AppModel {
         guard let profile = current else { throw BoxError.invalidAddress }
         let text = try await client(for: profile).erase(ref)
         let key = Self.key(ref)
+        if let message = content.messages[key] {
+            try? FileManager.default.removeItem(at: filesFolder(of: message, profile: profile.id))
+        }
         content.messages[key] = nil
         content.unopened.remove(key)
         for (listKey, items) in content.lists {
@@ -430,6 +440,9 @@ final class AppModel {
                 let message = try await box.read(item.ref)
                 let key = Self.key(item.ref)
                 content.messages[key] = message
+                for file in message.files where file.isImage && (file.sizeKB ?? 0) <= Self.syncImageLimitKB {
+                    _ = try? await attachment(file, of: message, profile: profile, client: box)
+                }
                 if item.ref.board == profile.callsign, item.isRead == false {
                     content.unopened.insert(key)
                 }
@@ -468,6 +481,63 @@ final class AppModel {
             m.ref.board == profile.callsign || (m.date ?? Date()) >= limit
         }
         if content.messages.count != before { persist() }
+        // Files of messages no longer stored.
+        let keep = Set(content.messages.values.map { filesFolder(of: $0, profile: profile.id).lastPathComponent })
+        let root = filesRoot(profile.id)
+        for folder in (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] where !keep.contains(folder) {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(folder))
+        }
+    }
+
+    // MARK: Attachments
+
+    /// Images up to this size come along when syncing for offline reading.
+    static let syncImageLimitKB = 1024
+
+    private func filesRoot(_ profileID: UUID) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Files", isDirectory: true)
+            .appendingPathComponent(profileID.uuidString, isDirectory: true)
+    }
+
+    private func filesFolder(of message: Message, profile: UUID) -> URL {
+        let id = message.bid.map { "bid-" + $0 } ?? "\(message.ref.board)-\(message.ref.number)"
+        return filesRoot(profile).appendingPathComponent(Self.safeFileName(id), isDirectory: true)
+    }
+
+    private func fileURL(_ file: Attachment, of message: Message, profile: UUID) -> URL {
+        filesFolder(of: message, profile: profile).appendingPathComponent(Self.safeFileName(file.name))
+    }
+
+    static func safeFileName(_ name: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-+ "))
+        var cleaned = String(String.UnicodeScalarView(name.unicodeScalars.map { allowed.contains($0) ? $0 : "_" }))
+        while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        return cleaned.isEmpty ? "datei" : String(cleaned.prefix(120))
+    }
+
+    /// The stored copy of an attachment, if it was loaded before.
+    func storedAttachment(_ file: Attachment, of message: Message) -> URL? {
+        guard let id = currentID else { return nil }
+        let url = fileURL(file, of: message, profile: id)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// The attachment as a file on this device, loaded from the mailbox
+    /// the first time and kept for offline use.
+    func attachment(_ file: Attachment, of message: Message) async throws -> URL {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        return try await attachment(file, of: message, profile: profile, client: client(for: profile))
+    }
+
+    private func attachment(_ file: Attachment, of message: Message, profile: BoxProfile,
+                            client: BoxClient) async throws -> URL {
+        let url = fileURL(file, of: message, profile: profile.id)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        let data = try await client.download(file)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        return url
     }
 
     // MARK: Drafts and outbox

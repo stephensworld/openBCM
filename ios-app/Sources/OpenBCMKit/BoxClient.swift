@@ -170,6 +170,30 @@ public struct BoxClient: Sendable {
     }
 
     /// Any mailbox command, for the command line; returns the plain text.
+    /// The binary part of a message, byte for byte.
+    public func download(_ attachment: Attachment) async throws -> Data {
+        guard attachment.path.hasPrefix("/bread/"),
+              let encoded = attachment.path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              !account.host.isEmpty, !account.host.contains("/") else {
+            throw BoxError.invalidAddress
+        }
+        var components = URLComponents()
+        components.scheme = account.secure ? "https" : "http"
+        components.host = account.host
+        components.port = account.port
+        guard let base = components.url, let url = URL(string: base.absoluteString + encoded) else {
+            throw BoxError.invalidAddress
+        }
+        let (data, status) = try await fetch(request(url))
+        switch status {
+        case 200 where !data.isEmpty: return data
+        case 200: throw BoxError.unexpected("Leere Datei")
+        case 401: throw BoxError.unauthorized
+        case 503: throw BoxError.maintenance
+        default: throw BoxError.http(status)
+        }
+    }
+
     public func command(_ command: String) async throws -> String {
         try await run(command).text
     }
@@ -196,6 +220,10 @@ public struct BoxClient: Sendable {
         guard !account.host.isEmpty, !account.host.contains("/"), let url = components.url else {
             throw BoxError.invalidAddress
         }
+        return request(url)
+    }
+
+    private func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
         if !account.isGuest {
             Self.setLogin(&request, callsign: account.callsign, password: account.password)
@@ -211,6 +239,16 @@ public struct BoxClient: Sendable {
     }
 
     private func perform(_ request: URLRequest) async throws -> PageText {
+        let (data, status) = try await fetch(request)
+        switch status {
+        case 200: return PageText(data: data)
+        case 401: throw BoxError.unauthorized
+        case 503: throw BoxError.maintenance
+        default: throw BoxError.http(status)
+        }
+    }
+
+    private func fetch(_ request: URLRequest) async throws -> (Data, Int) {
         var (data, status) = try await transport.send(request)
         // Guest: mailboxes that do not let guests in directly name the guest
         // login on their 401 page; use it for this request.
@@ -222,12 +260,7 @@ public struct BoxClient: Sendable {
             Self.setLogin(&retry, callsign: guest.callsign, password: guest.password)
             (data, status) = try await transport.send(retry)
         }
-        switch status {
-        case 200: return PageText(data: data)
-        case 401: throw BoxError.unauthorized
-        case 503: throw BoxError.maintenance
-        default: throw BoxError.http(status)
-        }
+        return (data, status)
     }
 
     /// A line of only `NNNN`, `/EX` or `***END` would end the text early on

@@ -110,7 +110,13 @@ struct MessageView: View {
 
                 Divider()
 
-                bodyText(m)
+                if !m.body.isEmpty || m.files.isEmpty {
+                    bodyText(m)
+                }
+
+                ForEach(m.files, id: \.path) { file in
+                    AttachmentView(file: file, message: m)
+                }
 
                 details(m)
                     .padding(.top, 8)

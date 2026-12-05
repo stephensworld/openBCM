@@ -52,6 +52,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Die App verbindet sich mit deiner Packet-Radio-Mailbox, auch wenn sie in deinem Heimnetz steht.
+        NSPhotoLibraryAddUsageDescription: Bilder aus Nachrichten kannst du in deiner Fotomediathek sichern.
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

@@ -141,6 +141,24 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(r.number, 3)
     }
 
+    func testBinaryMessage() throws {
+        let m = try XCTUnwrap(Parsers.message(try fixture("en-read-binary"), ref: MessageRef(board: "WXCAM", number: 1)))
+        XCTAssertEqual(m.subject, "Webcam Test")
+        XCTAssertEqual(m.body, "")
+        XCTAssertEqual(m.files, [Attachment(name: "webcam.jpg", path: "/bread/webcam.jpg?read=WXCAM+1", kind: .image, sizeKB: 1)])
+        XCTAssertTrue(m.files[0].isImage)
+    }
+
+    func testAttachmentLinks() {
+        let seven = Parsers.attachment(in: #"7plus file: <A HREF="/bread/prog.7pl?read=SOFT+3">prog.7pl</A> (12 kBytes) - 1 of 2"#)
+        XCTAssertEqual(seven, Attachment(name: "prog.7pl", path: "/bread/prog.7pl?read=SOFT+3", kind: .sevenPlus, sizeKB: 12))
+        let bin = Parsers.attachment(in: #"Binary file: <A HREF="/bread/bild.png?read=DL1XYZ+7">bild.png</A> (110 kBytes)"#)
+        XCTAssertEqual(bin?.kind, .binary)
+        XCTAssertEqual(bin?.sizeKB, 110)
+        XCTAssertEqual(bin?.isImage, true)
+        XCTAssertNil(Parsers.attachment(in: "Normal text with /bread/ in it"))
+    }
+
     func testSendResultLanguages() {
         func result(_ pre: String) -> SendResult {
             Parsers.sendResult(PageText(data: Data("<html><body><pre class=\"textfeld\">\n\(pre)\n</pre></body></html>".utf8)))
