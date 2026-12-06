@@ -38,15 +38,35 @@ struct SidebarView: View {
                 }
             }
 
+            if !model.content.favorites.isEmpty && filter.isEmpty {
+                Section {
+                    ForEach(model.content.favorites, id: \.self) { board in
+                        boardRow(board, systemImage: "star.fill")
+                    }
+                    .onMove { model.moveFavorites(from: $0, to: $1) }
+                } header: {
+                    Text("Favoriten")
+                }
+            }
+
             Section {
                 if model.content.boards.isEmpty {
                     boardsPlaceholder
+                } else if !filter.isEmpty {
+                    let hits = matchingBoards
+                    if hits.isEmpty {
+                        Text("Keine passende Rubrik").foregroundStyle(.secondary)
+                    }
+                    ForEach(hits, id: \.self) { board in
+                        boardRow(board, systemImage: "number")
+                    }
                 } else {
-                    ForEach(filteredGroups) { group in
+                    ForEach(model.content.boards) { group in
                         if group.boards.isEmpty {
                             boardRow(group.name, systemImage: "number")
                         } else {
                             DisclosureGroup {
+                                boardRow(group.name, systemImage: "number")
                                 ForEach(group.boards, id: \.self) { board in
                                     boardRow(board, systemImage: "number")
                                 }
@@ -59,8 +79,8 @@ struct SidebarView: View {
             } header: {
                 Text("Rubriken")
             } footer: {
-                if !model.content.boards.isEmpty {
-                    Text("Rubrik lange drücken, um sie offline verfügbar zu machen.")
+                if !model.content.boards.isEmpty && filter.isEmpty {
+                    Text("Rubrik lange drücken, um sie zu den Favoriten zu legen oder offline verfügbar zu machen.")
                 }
             }
 
@@ -123,6 +143,13 @@ struct SidebarView: View {
             }
         }
         .contextMenu {
+            let favorite = model.isFavorite(name)
+            Button {
+                model.setFavorite(name, !favorite)
+            } label: {
+                Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten",
+                      systemImage: favorite ? "star.slash" : "star")
+            }
             let on = model.isOffline(name)
             Button {
                 model.setOffline(name, !on)
@@ -133,13 +160,20 @@ struct SidebarView: View {
         }
     }
 
-    private var filteredGroups: [BoardGroup] {
-        let filter = boardFilter.trimmingCharacters(in: .whitespaces).uppercased()
-        guard !filter.isEmpty else { return model.content.boards }
-        return model.content.boards.compactMap { group in
-            if group.name.contains(filter) { return group }
-            let boards = group.boards.filter { $0.contains(filter) }
-            return boards.isEmpty ? nil : BoardGroup(name: group.name, boards: boards)
+    private var filter: String {
+        boardFilter.trimmingCharacters(in: .whitespaces).uppercased()
+    }
+
+    /// Every board whose name contains the search text, groups included,
+    /// as one flat list: exact match first, then names starting with it.
+    private var matchingBoards: [String] {
+        let all = model.content.boards.flatMap { [$0.name] + $0.boards }
+        var seen = Set<String>()
+        let hits = all.filter { $0.contains(filter) && seen.insert($0).inserted }
+        return hits.sorted { a, b in
+            let ra = a == filter ? 0 : a.hasPrefix(filter) ? 1 : 2
+            let rb = b == filter ? 0 : b.hasPrefix(filter) ? 1 : 2
+            return ra != rb ? ra < rb : a < b
         }
     }
 

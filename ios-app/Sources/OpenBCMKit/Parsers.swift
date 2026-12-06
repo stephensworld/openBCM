@@ -18,11 +18,18 @@ public enum Parsers {
         if page.source == .terminal { return terminalBoards(page) }
         var groups: [BoardGroup] = []
         for line in page.lines {
-            let names = line.links.compactMap { link -> String? in
-                guard let words = PageText.commandWords(ofLink: link), words.count >= 2,
-                      words[0].uppercased().hasPrefix("D") else { return nil }
-                return words[1].uppercased()
+            // The newer web views put every group on one line, each in its
+            // own `<span class="bgrp">`: one group per span.
+            let spans = line.raw.components(separatedBy: "class=\"bgrp\"").dropFirst()
+            if !spans.isEmpty {
+                for span in spans {
+                    let names = PageText.links(in: span).compactMap(boardName(ofLink:))
+                    guard let first = names.first else { continue }
+                    groups.append(BoardGroup(name: first, boards: Array(names.dropFirst())))
+                }
+                continue
             }
+            let names = line.links.compactMap(boardName(ofLink:))
             guard !names.isEmpty else { continue }
             let continues = line.text.trimmingCharacters(in: .whitespaces).hasPrefix("/")
             if continues, var last = groups.popLast() {
@@ -33,6 +40,13 @@ public enum Parsers {
             }
         }
         return groups
+    }
+
+    /// The board a `DIR <board>` link opens.
+    private static func boardName(ofLink link: String) -> String? {
+        guard let words = PageText.commandWords(ofLink: link), words.count >= 2,
+              words[0].uppercased().hasPrefix("D") else { return nil }
+        return words[1].uppercased()
     }
 
     // `DX       / DXNEWS`, continued as `         / MORE BOARDS`: only

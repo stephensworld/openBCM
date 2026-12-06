@@ -26,6 +26,26 @@ final class ParserTests: XCTestCase {
         }
     }
 
+    func testBoardsDB0FFL() throws {
+        let html = Parsers.boards(try fixture("db0ffl-boards"))
+        let term = Parsers.boards(PageText(terminal: try fixtureData("term-db0ffl-boards")))
+        for groups in [html, term] {
+            let vereine = try XCTUnwrap(groups.first { $0.name == "VEREINE" })
+            XCTAssertTrue(vereine.boards.contains("FFL"))
+            XCTAssertTrue(vereine.boards.contains("OEVSV"))
+            XCTAssertEqual(groups.first { $0.name == "BUS" }?.boards.suffix(2), ["RTTY", "SSTV"])
+            XCTAssertEqual(groups.map(\.name), ["AKTUELL", "BUS", "HUMOR", "INTERNET", "UKW", "VEREINE", "WETTER", "WP"])
+        }
+    }
+
+    func testBoardsWebGroups() throws {
+        XCTAssertEqual(Parsers.boards(try fixture("db0ffl-boards-web")), [
+            BoardGroup(name: "HUMOR", boards: []),
+            BoardGroup(name: "VEREINE", boards: ["AARA", "FCF", "FFL", "FFR"]),
+            BoardGroup(name: "WP", boards: []),
+        ])
+    }
+
     func testCheck() throws {
         for name in ["en-check", "de-check"] {
             let list = Parsers.check(try fixture(name))

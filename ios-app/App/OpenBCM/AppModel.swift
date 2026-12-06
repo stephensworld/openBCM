@@ -98,6 +98,8 @@ struct BoxContent: Codable {
     var messages: [String: Message] = [:]
     /// Boards loaded for offline reading, with all their messages.
     var offlineBoards: [String] = []
+    /// Boards pinned at the top of the sidebar, in the order they were added.
+    var favorites: [String] = []
     var lastSync: Date?
     /// Personal mails fetched for offline reading but not opened yet: the
     /// mailbox marks them read when they are fetched, the app does not.
@@ -113,6 +115,7 @@ struct BoxContent: Codable {
         boardsUpdated = try c.decodeIfPresent(Date.self, forKey: .boardsUpdated)
         messages = try c.decodeIfPresent([String: Message].self, forKey: .messages) ?? [:]
         offlineBoards = try c.decodeIfPresent([String].self, forKey: .offlineBoards) ?? []
+        favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? []
         lastSync = try c.decodeIfPresent(Date.self, forKey: .lastSync)
         unopened = try c.decodeIfPresent(Set<String>.self, forKey: .unopened) ?? []
     }
@@ -486,6 +489,21 @@ final class AppModel {
         content.offlineBoards.removeAll { $0 == board }
         if on { content.offlineBoards.append(board) }
         content.offlineBoards.sort()
+        persist()
+    }
+
+    // MARK: Favorites
+
+    func isFavorite(_ board: String) -> Bool { content.favorites.contains(board) }
+
+    func setFavorite(_ board: String, _ on: Bool) {
+        content.favorites.removeAll { $0 == board }
+        if on { content.favorites.append(board) }
+        persist()
+    }
+
+    func moveFavorites(from source: IndexSet, to destination: Int) {
+        content.favorites.move(fromOffsets: source, toOffset: destination)
         persist()
     }
 
