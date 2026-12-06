@@ -3313,32 +3313,33 @@ void http_msgrow (char *board, unsigned long num, char *from, char *to,
                   time_t t, char *subj, int isnew, int link)
 //*************************************************************************
 //
-// Eine Nachricht in einer Liste (Design "Klar"): Titel gross, darunter
-// Absender, Ziel, Datum und Nummer
+// Eine Nachricht in einer Liste (Design "Klar"): Rufzeichen des Absenders,
+// Rubrik, Titel, Datum
 //
 //*************************************************************************
 {
   if (link)
-    html_putf("<a class=\"msg%s\" href=\"/cmd?cmd=READ+%s+%lu\"><b>",
+    html_putf("<a class=\"msg%s\" href=\"/cmd?cmd=READ+%s+%lu\">",
               isnew ? " new" : "", board, num);
   else
-    html_putf("<span class=\"msg%s\"><b>", isnew ? " new" : "");
-  if (subj && *subj) html_putesc(subj);
-  else html_puts("(-)");
-  html_puts("</b>");
+    html_putf("<span class=\"msg%s\">", isnew ? " new" : "");
+  // links das Rufzeichen des Absenders (blau hinterlegt), dann die Rubrik,
+  // dann der Titel, rechts das Datum
+  html_puts("<em>");
+  if (from && *from) html_putesc(from);
+  else html_puts("-");
+  html_puts("</em>");
   if (to && *to)
-  { // Rubrik als farbiges Schild
+  {
     html_puts("<i>");
     html_putesc(to);
     html_puts("</i>");
   }
-  html_puts("<span>");
-  if (from && *from)
-  {
-    html_putesc(from);
-    html_puts(" &middot; ");
-  }
-  html_putf("%s</span>", datestr(t, 1));
+  html_puts("<b>");
+  if (subj && *subj) html_putesc(subj);
+  else html_puts("(-)");
+  html_puts("</b>");
+  html_putf("<span>%s</span>", datestr(t, 1));
   html_puts(link ? "</a>" : "</span>");
 }
 
