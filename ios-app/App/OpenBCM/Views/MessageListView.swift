@@ -40,6 +40,15 @@ struct MessageListView: View {
             }
             if case .board(let name) = kind {
                 ToolbarItem(placement: .topBarTrailing) {
+                    let favorite = model.isFavorite(name)
+                    Button {
+                        model.setFavorite(name, !favorite)
+                    } label: {
+                        Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten",
+                              systemImage: favorite ? "star.fill" : "star")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     let on = model.isOffline(name)
                     Button {
                         model.setOffline(name, !on)
