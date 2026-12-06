@@ -3291,7 +3291,7 @@ void http_msghead (char *subj, char *from, char *to, time_t t)
   html_puts(modern_de() ? " an " : " to ");
   html_putesc(to);
   html_putf(" &middot; %s</span></span>", datestr(t, 10));
-  html_putf("<details class=\"tech\"><summary>%s</summary>",
+  html_putf("<details class=\"tech\" open><summary>%s</summary>",
             modern_de() ? "Technische Angaben" : "Technical details");
 }
 
