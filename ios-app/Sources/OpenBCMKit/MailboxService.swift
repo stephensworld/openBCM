@@ -16,6 +16,8 @@ public protocol MailboxService: Sendable {
     func boards() async throws -> [BoardGroup]
     /// The newest bulletins of all boards, newest first.
     func check() async throws -> [MessageSummary]
+    /// The newest bulletins sent to a distribution area (`@FFL`), newest first.
+    func check(at area: String) async throws -> [MessageSummary]
     /// The newest `count` messages of a board, oldest first.
     func list(board: String, newest count: Int) async throws -> [MessageSummary]
     /// The personal mailbox of the logged-in callsign.
@@ -45,6 +47,7 @@ public struct UnavailableMailbox: MailboxService {
     public func verifyReading() async throws -> Int { throw error }
     public func boards() async throws -> [BoardGroup] { throw error }
     public func check() async throws -> [MessageSummary] { throw error }
+    public func check(at area: String) async throws -> [MessageSummary] { throw error }
     public func list(board: String, newest count: Int) async throws -> [MessageSummary] { throw error }
     public func mailbox() async throws -> [MessageSummary] { throw error }
     public func read(_ ref: MessageRef) async throws -> Message { throw error }

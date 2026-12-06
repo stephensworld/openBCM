@@ -61,7 +61,8 @@ struct MainView: View {
             }
         } detail: {
             if let message {
-                MessageView(ref: message, onErased: { self.message = nil })
+                MessageView(ref: message, onErased: { self.message = nil },
+                            onOpen: { list = $0 })
                     .id(message)
             } else {
                 ContentUnavailableView("Keine Nachricht ausgewählt", systemImage: "envelope.open",

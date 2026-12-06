@@ -138,6 +138,11 @@ public final class TerminalClient: MailboxService {
         Parsers.check(try await run("CHECK -\(Self.listLimit)"))
     }
 
+    public func check(at area: String) async throws -> [MessageSummary] {
+        let name = try BoxClient.checkedName(area)
+        return Parsers.check(try await run("CHECK @\(name) -\(Self.listLimit)"))
+    }
+
     public func list(board: String, newest count: Int) async throws -> [MessageSummary] {
         let name = try BoxClient.checkedName(board)
         return Parsers.boardDirectory(try await run("DIR \(name) -\(min(count, Self.listLimit))"))

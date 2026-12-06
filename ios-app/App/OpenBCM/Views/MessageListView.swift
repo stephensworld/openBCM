@@ -20,7 +20,7 @@ struct MessageListView: View {
             }
             ForEach(items) { item in
                 NavigationLink(value: item.ref) {
-                    MessageRow(item: item, showBoard: kind == .new, unread: model.isUnread(item))
+                    MessageRow(item: item, showBoard: showsBoard, unread: model.isUnread(item))
                 }
             }
             if !items.isEmpty {
@@ -38,16 +38,18 @@ struct MessageListView: View {
             if model.isLoading(kind) {
                 ToolbarItem(placement: .topBarTrailing) { ProgressView() }
             }
-            if case .board(let name) = kind {
+            if let key = favoriteKey {
                 ToolbarItem(placement: .topBarTrailing) {
-                    let favorite = model.isFavorite(name)
+                    let favorite = model.isFavorite(key)
                     Button {
-                        model.setFavorite(name, !favorite)
+                        model.setFavorite(key, !favorite)
                     } label: {
                         Label(favorite ? "Aus Favoriten entfernen" : "Zu Favoriten",
                               systemImage: favorite ? "star.fill" : "star")
                     }
                 }
+            }
+            if case .board(let name) = kind {
                 ToolbarItem(placement: .topBarTrailing) {
                     let on = model.isOffline(name)
                     Button {
@@ -61,11 +63,28 @@ struct MessageListView: View {
         }
     }
 
+    private var showsBoard: Bool {
+        switch kind {
+        case .new, .distribution: return true
+        default: return false
+        }
+    }
+
+    /// What the star pins: `WXCAM` or `@FFL`.
+    private var favoriteKey: String? {
+        switch kind {
+        case .board(let name): return name
+        case .distribution(let area): return "@" + area
+        default: return nil
+        }
+    }
+
     private var title: String {
         switch kind {
         case .new: return "Neu"
         case .mailbox: return "Postfach"
         case .board(let name): return name
+        case .distribution(let area): return "@" + area
         case .outbox: return "Postausgang"
         case .search: return "Suchen"
         }

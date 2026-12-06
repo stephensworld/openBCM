@@ -40,8 +40,12 @@ struct SidebarView: View {
 
             if !model.content.favorites.isEmpty && filter.isEmpty {
                 Section {
-                    ForEach(model.content.favorites, id: \.self) { board in
-                        boardRow(board, systemImage: "star.fill")
+                    ForEach(model.content.favorites, id: \.self) { key in
+                        if key.hasPrefix("@") {
+                            distributionRow(String(key.dropFirst()))
+                        } else {
+                            boardRow(key, systemImage: "star.fill")
+                        }
                     }
                     .onMove { model.moveFavorites(from: $0, to: $1) }
                 } header: {
@@ -126,6 +130,19 @@ struct SidebarView: View {
         }
         .sheet(item: $composing) { draft in
             ComposeView(draft: draft)
+        }
+    }
+
+    private func distributionRow(_ area: String) -> some View {
+        NavigationLink(value: ListKind.distribution(area)) {
+            Label("@" + area, systemImage: "star.fill")
+        }
+        .contextMenu {
+            Button {
+                model.setFavorite("@" + area, false)
+            } label: {
+                Label("Aus Favoriten entfernen", systemImage: "star.slash")
+            }
         }
     }
 

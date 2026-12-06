@@ -131,6 +131,12 @@ public struct BoxClient: Sendable {
         Parsers.check(try await run("CHECK"))
     }
 
+    /// The newest bulletins sent to a distribution area (`CHECK @FFL`).
+    public func check(at area: String) async throws -> [MessageSummary] {
+        let name = try Self.checkedName(area)
+        return Parsers.check(try await run("CHECK @\(name) -100"))
+    }
+
     /// The newest `count` messages of a board, oldest first as the mailbox lists them.
     public func list(board: String, newest count: Int = 100) async throws -> [MessageSummary] {
         let name = try Self.checkedName(board)

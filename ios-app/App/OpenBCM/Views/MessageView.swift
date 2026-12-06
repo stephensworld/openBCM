@@ -21,6 +21,8 @@ struct MessageView: View {
     @Environment(AppModel.self) private var model
     let ref: MessageRef
     var onErased: () -> Void = {}
+    /// Opens a list: the board or the distribution area of this message.
+    var onOpen: (ListKind) -> Void = { _ in }
 
     @State private var message: Message?
     @State private var composing: Draft?
@@ -141,9 +143,21 @@ struct MessageView: View {
                 HStack(spacing: 6) {
                     Text("an")
                         .foregroundStyle(.secondary)
-                    BoardTag(name: m.to)
+                    Button {
+                        onOpen(.board(m.to.uppercased()))
+                    } label: {
+                        BoardTag(name: m.to)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Öffnet die Rubrik \(m.to)")
                     if !m.at.isEmpty {
-                        Text("@\(m.at)").foregroundStyle(.secondary)
+                        Button {
+                            onOpen(.distribution(m.at.uppercased()))
+                        } label: {
+                            Text("@\(m.at)").foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Zeigt alle Nachrichten mit dem Verteiler \(m.at)")
                     }
                 }
                 .font(.subheadline)

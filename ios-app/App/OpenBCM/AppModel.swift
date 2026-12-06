@@ -75,6 +75,8 @@ enum ListKind: Hashable, Codable {
     case new
     case mailbox
     case board(String)
+    /// Bulletins of all boards sent to one distribution area (`@FFL`).
+    case distribution(String)
     case outbox
     case search
 
@@ -83,6 +85,7 @@ enum ListKind: Hashable, Codable {
         case .new: return "new"
         case .mailbox: return "mailbox"
         case .board(let name): return "board:" + name
+        case .distribution(let area): return "at:" + area
         case .outbox: return "outbox"
         case .search: return "search"
         }
@@ -98,7 +101,8 @@ struct BoxContent: Codable {
     var messages: [String: Message] = [:]
     /// Boards loaded for offline reading, with all their messages.
     var offlineBoards: [String] = []
-    /// Boards pinned at the top of the sidebar, in the order they were added.
+    /// Boards (`WXCAM`) and distribution areas (`@FFL`) pinned at the top of
+    /// the sidebar, in the order they were added.
     var favorites: [String] = []
     var lastSync: Date?
     /// Personal mails fetched for offline reading but not opened yet: the
@@ -369,6 +373,7 @@ final class AppModel {
             case .new: items = try await box.check()
             case .mailbox: items = try await box.mailbox().reversed()
             case .board(let name): items = try await box.list(board: name, newest: 100).reversed()
+            case .distribution(let area): items = try await box.check(at: area)
             case .outbox, .search: return
             }
             guard currentID == profile.id else { return }
