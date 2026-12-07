@@ -415,44 +415,57 @@ final class AppModel {
         return !sysopPassword(for: profile).isEmpty
     }
 
-    /// Over the web an unchanged mailbox gives sysop rights only through its
-    /// asysop.bcm (`CALL HTTP none`): then each request runs as sysop, and
-    /// `PS` marks the task with `s`.
-    private func webSysop(_ profile: BoxProfile) async -> Bool {
-        guard !profile.isTerminal,
-              let text = try? await client(for: profile).command("PS") else { return false }
-        return TerminalClient.isSysop(in: text, callsign: profile.callsign)
+    /// Web profiles whose mailbox has no sysop login over the web (an older
+    /// OpenBCM without asysop.bcm entry): the app shows what to set up.
+    private(set) var sysopNeedsSetup: Set<UUID> = []
+
+    /// What the sysop of an older mailbox has to set up, for this callsign.
+    func sysopSetupHint(for profile: BoxProfile) -> String {
+        let call = profile.callsign.uppercased()
+        return """
+        Diese Mailbox ist eine ältere OpenBCM-Version. Sie lehnt SYSOP, MD2 und MD5 über das Web ab. So geht es trotzdem:
+
+        1. In die Datei asysop.bcm im Ordner der Mailbox die Zeile „\(call) HTTP none“ eintragen. Dann hat \(call) bei jeder Webanfrage Sysop-Rechte.
+        2. In init.bcm „httpttypw 1“ setzen. Sonst gilt im HamNet nur das Namensfeld als Web-Passwort.
+        3. Für \(call) ein sicheres TTY-Passwort setzen (SETU \(call) TTYPW …) und es hier im Profil als Passwort eintragen.
+
+        Die Änderungen wirken sofort, ohne Neustart. Alternativ: die Mailbox auf die aktuelle OpenBCM-Fassung bringen (Sysop-Anmeldung über das Web eingebaut) oder in den Sysop-Einstellungen ein AXUDP-Profil dieser Mailbox wählen.
+        """
     }
 
-    private static let noSysopWay = "Die Mailbox gibt deinem Rufzeichen über das Web keine Sysop-Rechte (asysop.bcm), und es ist kein AXUDP-Profil gewählt."
+    private static let sysopRejected = "Die Mailbox hat das Sysop-Passwort nicht angenommen."
 
-
-    var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
-
-    /// The AXUDP link sysop commands go over: the profile's own, or for a
-    /// web profile the AXUDP profile of the same mailbox.
-    private func sysopClient(for profile: BoxProfile) throws -> TerminalClient {
-        guard let link = sysopLink(for: profile) else {
-            throw BoxError.unexpected("Für Sysop-Aufgaben fehlt ein AXUDP-Profil dieser Mailbox.")
+    /// Runs a command with sysop rights: over the web if the mailbox allows
+    /// it, else over AXUDP (the profile's own link or the chosen one).
+    private func runSysop(_ command: String, profile: BoxProfile) async throws -> (text: String, web: Bool) {
+        let password = sysopPassword(for: profile)
+        if !profile.isTerminal, let web = client(for: profile) as? BoxClient {
+            do {
+                let result = try await web.sysopCommand(command, method: profile.sysopMethod, password: password)
+                sysopNeedsSetup.remove(profile.id)
+                return (result.text, true)
+            } catch BoxClient.SysopError.rejected {
+                throw BoxError.unexpected(Self.sysopRejected)
+            } catch BoxClient.SysopError.notOffered {
+                if sysopLink(for: profile) == nil {
+                    sysopNeedsSetup.insert(profile.id)
+                    throw BoxError.unexpected(sysopSetupHint(for: profile))
+                }
+            }
         }
-        guard let client = client(for: link) as? TerminalClient else { throw BoxError.invalidAddress }
-        return client
+        // Over AXUDP the client checks the rights with PS itself.
+        let text = try await sysopClient(for: profile).sysopCommand(command, method: profile.sysopMethod, password: password)
+        return (text, false)
     }
 
     /// Checks the sysop password at the mailbox.
     func verifySysop() async throws {
         guard let profile = current else { throw BoxError.invalidAddress }
-        if await webSysop(profile) {
-            sysopVerified.insert(profile.id)
-            return
-        }
-        if !profile.isTerminal && sysopLink(for: profile) == nil {
-            sysopVerified.remove(profile.id)
-            throw BoxError.unexpected(Self.noSysopWay)
-        }
         do {
-            try await sysopClient(for: profile).becomeSysop(method: profile.sysopMethod,
-                                                            password: sysopPassword(for: profile))
+            let result = try await runSysop("PS", profile: profile)
+            if result.web && !TerminalClient.isSysop(in: result.text, callsign: profile.callsign) {
+                throw BoxError.unexpected(Self.sysopRejected)
+            }
             sysopVerified.insert(profile.id)
         } catch {
             sysopVerified.remove(profile.id)
@@ -463,17 +476,8 @@ final class AppModel {
     /// Runs a command with sysop rights; the password is checked each time.
     func sysop(_ command: String) async throws -> String {
         guard let profile = current else { throw BoxError.invalidAddress }
-        if await webSysop(profile) {
-            sysopVerified.insert(profile.id)
-            return try await client(for: profile).command(command)
-        }
-        if !profile.isTerminal && sysopLink(for: profile) == nil {
-            sysopVerified.remove(profile.id)
-            throw BoxError.unexpected(Self.noSysopWay)
-        }
         do {
-            let text = try await sysopClient(for: profile).sysopCommand(
-                command, method: profile.sysopMethod, password: sysopPassword(for: profile))
+            let text = try await runSysop(command, profile: profile).text
             sysopVerified.insert(profile.id)
             return text
         } catch {

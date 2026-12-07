@@ -52,13 +52,19 @@ struct SysopView: View {
             } footer: {
                 Text(model.current?.isTerminal == true
                      ? "Die App meldet sich über AXUDP mit \(methodName) als Sysop an, wie am Terminal. Die Mailbox prüft das Passwort bei jedem Befehl."
-                     : "Über das Web gibt die Mailbox Sysop-Rechte, wenn dein Rufzeichen in ihrer asysop.bcm steht (Zeile „RUFZEICHEN HTTP none“); sie prüft dann bei jeder Anfrage dein Web-Passwort. Sonst meldet sich die App über AXUDP\(viaName) mit \(methodName) an.")
+                     : "Die App meldet sich bei jedem Befehl über das Web mit \(methodName) als Sysop an. Ältere Mailboxen können das nicht; dann zeigt die App, was dort einzustellen ist, oder nimmt das gewählte AXUDP-Profil\(viaName).")
             }
 
             if working {
                 Section { ProgressView("Mailbox arbeitet …") }
             }
-            if let error {
+            if let current = model.current, model.sysopNeedsSetup.contains(current.id) {
+                Section {
+                    Text(model.sysopSetupHint(for: current)).textSelection(.enabled)
+                } header: {
+                    Label("Einstellung an der Mailbox nötig", systemImage: "info.circle")
+                }
+            } else if let error {
                 Section("Fehler") {
                     Text(error).foregroundStyle(.red).textSelection(.enabled)
                 }
@@ -260,9 +266,9 @@ struct SysopSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Weg zur Mailbox")
+                    Text("Ausweichweg über AXUDP")
                 } footer: {
-                    Text("Steht dein Rufzeichen in der asysop.bcm der Mailbox (Zeile „RUFZEICHEN HTTP none“, dazu httpttypw 1 in init.bcm), laufen die Sysop-Befehle über das Web. Sonst schickt die App sie über das AXUDP-Profil derselben Mailbox; die Webschnittstelle selbst kennt kein SYSOP.")
+                    Text("Sysop-Befehle laufen über das Web. Nur wenn eine ältere Mailbox das nicht kann und dort nichts eingestellt ist, nimmt die App dieses AXUDP-Profil derselben Mailbox.")
                 }
             }
             Section {

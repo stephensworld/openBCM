@@ -177,4 +177,53 @@ final class ClientTests: XCTestCase {
             XCTFail("only /bread/ paths")
         } catch BoxError.invalidAddress {}
     }
+
+    // MARK: Sysop over the web
+
+    private func sysopFake(_ names: [String]) throws -> FakeTransport {
+        let fake = try FakeTransport()
+        fake.queue = try names.map { (try FakeTransport.data($0), 200) }
+        return fake
+    }
+
+    func testWebSysopChallenge() async throws {
+        let fake = try sysopFake(["sysop-ps-user", "sysop-md5-challenge", "sysop-ps-sysop"])
+        let client = BoxClient(account: account, transport: fake)
+        let way = try await client.verifySysop(method: .md5, password: "geheimmd5")
+        XCTAssertEqual(way, .challenge)
+        XCTAssertEqual(fake.requests.map { $0.url?.query ?? "" }, ["cmd=PS", "cmd=MD5", "cmd=PS"])
+        XCTAssertEqual(fake.requests[2].value(forHTTPHeaderField: "X-BCM-Sysop"),
+                       MD5.hex(Array("8275528268geheimmd5".utf8)))
+        XCTAssertNil(fake.requests[0].value(forHTTPHeaderField: "X-BCM-Sysop"))
+    }
+
+    func testWebSysopAsysop() async throws {
+        let fake = try sysopFake(["sysop-ps-sysop", "sysop-ps-sysop"])
+        let client = BoxClient(account: account, transport: fake)
+        let way = try await client.verifySysop(method: .baycom, password: "x")
+        XCTAssertEqual(way, .always)
+        XCTAssertEqual(fake.requests.count, 2)
+    }
+
+    func testWebSysopOldMailbox() async throws {
+        let fake = try sysopFake(["sysop-ps-user", "sysop-old-refused"])
+        let client = BoxClient(account: account, transport: fake)
+        do {
+            _ = try await client.sysopCommand("MKBOARD / X", method: .md5, password: "x")
+            XCTFail("expected notOffered")
+        } catch let error as BoxClient.SysopError {
+            XCTAssertEqual(error, .notOffered)
+        }
+    }
+
+    func testWebSysopWrongPassword() async throws {
+        let fake = try sysopFake(["sysop-ps-user", "sysop-md5-challenge", "sysop-wrong"])
+        let client = BoxClient(account: account, transport: fake)
+        do {
+            _ = try await client.sysopCommand("MKBOARD / X", method: .md5, password: "falsch")
+            XCTFail("expected rejected")
+        } catch let error as BoxClient.SysopError {
+            XCTAssertEqual(error, .rejected)
+        }
+    }
 }

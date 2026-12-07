@@ -220,6 +220,62 @@ public struct BoxClient: Sendable {
         try await run(command).text
     }
 
+    // MARK: Sysop
+
+    /// How a mailbox gives sysop rights over the web.
+    public enum SysopWay: Sendable, Equatable {
+        /// The call is in the mailbox's asysop.bcm (`CALL HTTP none`):
+        /// every request runs as sysop.
+        case always
+        /// The mailbox answers SYSOP/MD2/MD5 with a challenge and takes the
+        /// answer in the `X-BCM-Sysop` header of the next request.
+        case challenge
+    }
+
+    public enum SysopError: Error, Equatable, Sendable {
+        /// The mailbox refuses sysop logins over the web (an unchanged
+        /// OpenBCM: "Command not available via HTTP.") and the call is not
+        /// in its asysop.bcm.
+        case notOffered
+        /// The mailbox did not take the password.
+        case rejected
+    }
+
+    /// Runs `command` with sysop rights over the web, logging in for this
+    /// one request; throws ``SysopError``.
+    public func sysopCommand(_ command: String, method: SysopMethod, password: String) async throws -> (text: String, way: SysopWay) {
+        let ps = try await run("PS").text
+        if TerminalClient.isSysop(in: ps, callsign: account.callsign) {
+            return (try await run(command).text, .always)
+        }
+        let reply = try await run(method.command).text
+        guard let answer = reply.split(whereSeparator: \.isNewline).lazy
+            .compactMap({ method.answer(to: String($0).trimmingCharacters(in: .whitespaces), password: password) })
+            .first
+        else { throw SysopError.notOffered }
+        guard command.count <= Self.maxCommandLength else { throw BoxError.invalidName(command) }
+        var request = try makeRequest(path: "/cmd", query: [("cmd", command)])
+        request.setValue(answer, forHTTPHeaderField: "X-BCM-Sysop")
+        let text = try await perform(request).text
+        if Self.sysopRefused(text) { throw SysopError.rejected }
+        return (text, .challenge)
+    }
+
+    /// Checks the sysop password over the web: `PS` must show the own task
+    /// with `s`.
+    public func verifySysop(method: SysopMethod, password: String) async throws -> SysopWay {
+        let (text, way) = try await sysopCommand("PS", method: method, password: password)
+        guard TerminalClient.isSysop(in: text, callsign: account.callsign) else { throw SysopError.rejected }
+        return way
+    }
+
+    static func sysopRefused(_ text: String) -> Bool {
+        text.split(whereSeparator: \.isNewline).contains {
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return line == "Sysop: wrong password." || line == "Sysop: Passwort falsch."
+        }
+    }
+
     // MARK: Plumbing
 
     func run(_ command: String) async throws -> PageText {
