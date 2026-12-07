@@ -13,6 +13,7 @@ struct MessageListView: View {
     @State private var confirmEraseRead = false
     @State private var eraseError: String?
     @State private var composing: Draft?
+    @AppStorage("classicView") private var classicView = false
 
     var body: some View {
         let items = filtered
@@ -24,7 +25,11 @@ struct MessageListView: View {
             }
             ForEach(items) { item in
                 NavigationLink(value: item.ref) {
-                    MessageRow(item: item, showBoard: showsBoard, unread: model.isUnread(item))
+                    if classicView {
+                        ClassicRow(item: item, unread: model.isUnread(item))
+                    } else {
+                        MessageRow(item: item, showBoard: showsBoard, unread: model.isUnread(item))
+                    }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     if model.canErase(item) {
@@ -50,6 +55,7 @@ struct MessageListView: View {
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, classicView ? 22 : 44)
         .overlay { placeholder(isEmpty: items.isEmpty) }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -287,4 +293,44 @@ struct MessageRow: View {
         }
         return nil
     }
+}
+
+/// One message as the mailbox lists it in the terminal:
+/// `  96  DF4JH  > BILDER   04.05.26    2 #999 @DB0FFL WWA 2026 Hunter`
+struct ClassicRow: View {
+    let item: MessageSummary
+    var unread = false
+
+    var body: some View {
+        Text(Self.line(item, unread: unread))
+            .font(.system(.footnote, design: .monospaced))
+            .fontWeight(unread ? .semibold : .regular)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.vertical, 1)
+            .accessibilityLabel("\(item.from) an \(item.to), \(item.subject)")
+    }
+
+    static func line(_ item: MessageSummary, unread: Bool) -> String {
+        func pad(_ s: String, _ n: Int) -> String {
+            s.count >= n ? s : s + String(repeating: " ", count: n - s.count)
+        }
+        func left(_ s: String, _ n: Int) -> String {
+            s.count >= n ? s : String(repeating: " ", count: n - s.count) + s
+        }
+        let number = left(String(item.ref.number), 5) + (unread ? ")" : " ")
+        let date = item.date.map(ClassicRow.formatter.string(from:)) ?? pad("", 8)
+        let size = left(item.size ?? item.lines.map(String.init) ?? "", 5)
+        let life = item.lifetime.map { " #\($0)" } ?? ""
+        let at = item.at.isEmpty ? "" : " @" + item.at
+        return "\(number) \(pad(item.from, 6)) > \(pad(item.to, 8)) \(date) \(size)\(life)\(at) \(item.subject)"
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "de_DE")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "dd.MM.yy"
+        return f
+    }()
 }

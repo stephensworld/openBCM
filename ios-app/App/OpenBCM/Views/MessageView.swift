@@ -33,6 +33,7 @@ struct MessageView: View {
     @AppStorage("textFont") private var textFont = TextFont.automatic
     @AppStorage("textSize") private var textSize = 16.0
     @AppStorage("wrapLines") private var wrapLines = true
+    @AppStorage("classicView") private var classicView = false
 
     var body: some View {
         Group {
@@ -104,11 +105,15 @@ struct MessageView: View {
     private func content(_ m: Message) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(m.subject.isEmpty ? "(ohne Titel)" : m.subject)
-                    .font(.title2.bold())
-                    .textSelection(.enabled)
+                if classicView {
+                    classicHeader(m)
+                } else {
+                    Text(m.subject.isEmpty ? "(ohne Titel)" : m.subject)
+                        .font(.title2.bold())
+                        .textSelection(.enabled)
 
-                header(m)
+                    header(m)
+                }
 
                 Divider()
 
@@ -120,8 +125,10 @@ struct MessageView: View {
                     AttachmentView(file: file, message: m)
                 }
 
-                details(m)
-                    .padding(.top, 8)
+                if !classicView {
+                    details(m)
+                        .padding(.top, 8)
+                }
             }
             .padding()
             .frame(maxWidth: 820, alignment: .leading)
@@ -176,7 +183,7 @@ struct MessageView: View {
     }
 
     @ViewBuilder private func bodyText(_ m: Message) -> some View {
-        let mono = textFont == .monospaced || (textFont == .automatic && m.prefersMonospace)
+        let mono = classicView || textFont == .monospaced || (textFont == .automatic && m.prefersMonospace)
         let text = Text(m.body.isEmpty ? " " : m.body)
             .font(.system(size: mono ? textSize * 0.9 : textSize, design: mono ? .monospaced : .default))
             .lineSpacing(mono ? 1 : 3)
@@ -295,6 +302,20 @@ struct MessageView: View {
                 }
             }
         }
+    }
+
+    /// The header as the terminal shows it: every field the mailbox sent,
+    /// with the forwarding lines, in a fixed-width font.
+    private func classicHeader(_ m: Message) -> some View {
+        var lines = m.headers.map { "\($0.name): \($0.value)" }
+        if lines.isEmpty {
+            lines = ["From: \(m.from)", "To  : \(m.to) @ \(m.at)", "Title: \(m.subject)"]
+        }
+        lines += m.routing
+        return Text(lines.joined(separator: "\n"))
+            .font(.system(size: max(11, textSize - 3), design: .monospaced))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Where a tap on the recipient leads: the board of a bulletin, the

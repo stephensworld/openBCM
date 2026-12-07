@@ -10,8 +10,8 @@ struct SidebarView: View {
     @State private var showingSettings = false
     @State private var composing: Draft?
     @State private var boardFilter = ""
-    /// The long list of all boards starts folded; favorites stay on top.
-    @AppStorage("boardsExpanded") private var boardsExpanded = false
+    /// The list of all boards, open by default; can be folded.
+    @AppStorage("boardsOpen") private var boardsExpanded = true
 
     private var isGuest: Bool { model.current?.isGuest ?? true }
 
@@ -99,7 +99,7 @@ struct SidebarView: View {
                     }
                 }
             } header: {
-                Text("Alle Rubriken")
+                Text("Bulletins nach Rubrik (d b)")
             }
 
             Section {

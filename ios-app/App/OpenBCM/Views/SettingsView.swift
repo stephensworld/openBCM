@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var adding = false
     @AppStorage("textFont") private var textFont = TextFont.automatic
     @AppStorage("wrapLines") private var wrapLines = true
+    @AppStorage("classicView") private var classicView = false
     @AppStorage(AppModel.Keys.keepDays) private var keepDays = 60
 
     var body: some View {
@@ -68,6 +69,14 @@ struct SettingsView: View {
                     Text("Offline")
                 } footer: {
                     Text("Gelesene und für offline geladene Bulletins bleiben so lange auf diesem Gerät. Dein Postfach bleibt immer erhalten.")
+                }
+
+                Section {
+                    Toggle("Klassische Ansicht", isOn: $classicView)
+                } header: {
+                    Text("Ansicht")
+                } footer: {
+                    Text("Listen und Nachrichten wie im Terminal der Mailbox: eine Zeile je Nachricht mit Nummer, Absender, Rubrik, Datum, Größe und Titel, beim Lesen mit dem vollständigen Kopf.")
                 }
 
                 Section("Darstellung") {
