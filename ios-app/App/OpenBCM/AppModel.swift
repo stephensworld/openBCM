@@ -415,6 +415,8 @@ final class AppModel {
         return !sysopPassword(for: profile).isEmpty
     }
 
+    var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
+
     /// Web profiles whose mailbox has no sysop login over the web (an older
     /// OpenBCM without asysop.bcm entry): the app shows what to set up.
     private(set) var sysopNeedsSetup: Set<UUID> = []
