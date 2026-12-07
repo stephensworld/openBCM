@@ -10,6 +10,7 @@ struct SidebarView: View {
     @State private var showingSettings = false
     @State private var composing: Draft?
     @State private var boardFilter = ""
+    @State private var sysopError: String?
     /// The list of all boards, open by default; can be folded.
     @AppStorage("boardsOpen") private var boardsExpanded = true
     @AppStorage("systemOpen") private var systemExpanded = false
@@ -31,7 +32,7 @@ struct SidebarView: View {
                     }
                 }
                 NavigationLink(value: ListKind.new) {
-                    Label("Neue Bulletins", systemImage: "sparkles")
+                    Label("Neueste Bulletins", systemImage: "sparkles")
                 }
                 if !isGuest {
                     NavigationLink(value: ListKind.outbox) {
@@ -42,9 +43,19 @@ struct SidebarView: View {
                 NavigationLink(value: ListKind.search) {
                     Label("Nachrichten suchen", systemImage: "magnifyingglass")
                 }
+                if !isGuest {
+                    Button {
+                        Task { await contactSysop() }
+                    } label: {
+                        Label("Sysop kontaktieren", systemImage: "person.crop.circle.badge.questionmark")
+                    }
+                }
             } footer: {
                 if isGuest {
-                    Text("Als Gast kannst du lesen, aber nicht schreiben.")
+                    Text(model.content.sysopCall.map { "Als Gast kannst du lesen, aber nicht schreiben. Ein Konto bekommst du beim Sysop \($0)." }
+                         ?? "Als Gast kannst du lesen, aber nicht schreiben.")
+                } else if let sysopError {
+                    Text(sysopError).foregroundStyle(.red)
                 }
             }
 
@@ -159,12 +170,23 @@ struct SidebarView: View {
         .task {
             await model.loadBoards()
             await model.load(.mailbox)
+            _ = try? await model.loadSysopCall()
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView()
         }
         .sheet(item: $composing) { draft in
             ComposeView(draft: draft)
+        }
+    }
+
+    private func contactSysop() async {
+        do {
+            let call = try await model.loadSysopCall()
+            composing = model.newDraft(OutgoingMessage(to: call, subject: "", text: ""))
+            sysopError = nil
+        } catch {
+            sysopError = AppModel.describe(error)
         }
     }
 

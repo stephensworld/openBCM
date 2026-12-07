@@ -186,7 +186,7 @@ struct MessageListView: View {
 
     private var title: String {
         switch kind {
-        case .new: return "Neu"
+        case .new: return "Neueste Bulletins"
         case .mailbox: return "Postfach"
         case .board(let name): return name
         case .distribution(let area): return "@" + area
@@ -310,13 +310,25 @@ struct ClassicRow: View {
     var unread = false
 
     var body: some View {
-        Text(Self.line(item, unread: unread))
+        Text(Self.styled(item, unread: unread))
             .font(.system(.footnote, design: .monospaced))
             .fontWeight(unread ? .semibold : .regular)
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.vertical, 1)
             .accessibilityLabel("\(item.from) an \(item.to), \(item.subject)")
+    }
+
+    /// The line with the sender's callsign on a blue background, as in the
+    /// mailbox's web view.
+    static func styled(_ item: MessageSummary, unread: Bool) -> AttributedString {
+        var text = AttributedString(line(item, unread: unread))
+        let call = item.from.trimmingCharacters(in: .whitespaces)
+        if !call.isEmpty, let range = text.range(of: call) {
+            text[range].backgroundColor = Color.accentColor.opacity(0.18)
+            text[range].foregroundColor = Color.accentColor
+        }
+        return text
     }
 
     static func line(_ item: MessageSummary, unread: Bool) -> String {

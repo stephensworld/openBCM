@@ -262,4 +262,9 @@ final class ParserTests: XCTestCase {
         XCTAssertFalse(user.info.contains { $0.hasSuffix(">") })
         XCTAssertNil(Parsers.userDetails("DB9XXX ist hier nicht bekannt.\n", call: "DB9XXX"))
     }
+
+    func testSysopCall() {
+        XCTAssertEqual(Parsers.sysopCall("Info for BBS DB0TST.#BAY.DEU.EU [OpenBCM]\nSysop:       DB1ABC (Max Muster) \nLogincall:   DB0TST\n"), "DB1ABC")
+        XCTAssertNil(Parsers.sysopCall("Invalid command"))
+    }
 }

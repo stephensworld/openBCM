@@ -171,6 +171,18 @@ extension Parsers {
                            info: info.filter { !isPrompt($0) })
     }
 
+    /// The sysop's callsign from `INFO`: `Sysop:       DB1ABC (Max Muster)`.
+    public static func sysopCall(_ text: String) -> String? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let words = line.split(separator: " ")
+            if words.count >= 2, words[0] == "Sysop:" {
+                let call = String(words[1]).uppercased()
+                if call.contains(where: \.isNumber), call.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) { return call }
+            }
+        }
+        return nil
+    }
+
     /// Menu and prompt lines a terminal link may leave at the end.
     private static func isPrompt(_ line: String) -> Bool {
         line.hasSuffix(">") || line.hasPrefix("Help ") || line.hasPrefix("Hilfe ")

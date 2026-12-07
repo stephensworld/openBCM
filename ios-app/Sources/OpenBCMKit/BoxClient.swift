@@ -109,6 +109,9 @@ public struct BoxClient: Sendable {
     /// The mailbox takes commands of at most 59 characters.
     static let maxCommandLength = 59
 
+    /// How many of the newest bulletins "Neue Bulletins" shows.
+    public static let newestCount = 300
+
     public init(account: BoxAccount, transport: BoxTransport = URLSessionTransport()) {
         self.account = account
         self.transport = transport
@@ -132,7 +135,9 @@ public struct BoxClient: Sendable {
 
     /// The newest bulletins of all boards (`CHECK`), newest first.
     public func check() async throws -> [MessageSummary] {
-        Parsers.check(try await run("CHECK"))
+        // Always the newest ones: a plain CHECK lists only what came since
+        // the user's last check mark, which may be nothing.
+        Parsers.check(try await run("CHECK -\(Self.newestCount)"))
     }
 
     /// The newest bulletins sent to a distribution area (`CHECK @FFL`).

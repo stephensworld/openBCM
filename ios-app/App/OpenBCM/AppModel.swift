@@ -166,12 +166,15 @@ struct BoxContent: Codable {
     /// Personal mails fetched for offline reading but not opened yet: the
     /// mailbox marks them read when they are fetched, the app does not.
     var unopened: Set<String> = []
+    /// The mailbox's sysop (`INFO`), for "Sysop kontaktieren".
+    var sysopCall: String?
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         lists = try c.decodeIfPresent([String: [MessageSummary]].self, forKey: .lists) ?? [:]
+        sysopCall = try c.decodeIfPresent(String.self, forKey: .sysopCall)
         updated = try c.decodeIfPresent([String: Date].self, forKey: .updated) ?? [:]
         boards = try c.decodeIfPresent([BoardGroup].self, forKey: .boards) ?? []
         boardsUpdated = try c.decodeIfPresent(Date.self, forKey: .boardsUpdated)
@@ -943,6 +946,20 @@ final class AppModel {
             default: return false
             }
         }.count
+    }
+
+    /// The mailbox's sysop, from `INFO` (`Sysop:       DB1ABC (Max)`).
+    func loadSysopCall() async throws -> String {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        if let call = content.sysopCall { return call }
+        let text = try await client(for: profile).command("INFO")
+        guard let call = Parsers.sysopCall(text) else {
+            throw BoxError.unexpected("Die Mailbox nennt ihren Sysop nicht.")
+        }
+        guard currentID == profile.id else { return call }
+        content.sysopCall = call
+        persist()
+        return call
     }
 
     func newDraft(_ message: OutgoingMessage = OutgoingMessage(to: "", subject: "", text: "")) -> Draft? {

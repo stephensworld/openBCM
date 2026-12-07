@@ -338,10 +338,39 @@ struct MessageView: View {
             lines = ["From: \(m.from)", "To  : \(m.to) @ \(m.at)", "Title: \(m.subject)"]
         }
         lines += m.routing
-        return Text(lines.joined(separator: "\n"))
-            .font(.system(size: max(11, textSize - 3), design: .monospaced))
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(alignment: .leading, spacing: 6) {
+            callButton(m.from)
+            Text(lines.joined(separator: "\n"))
+                .font(.system(size: max(11, textSize - 3), design: .monospaced))
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The sender's callsign on blue, as in the mailbox's web view; a tap
+    /// offers to write to them.
+    @ViewBuilder
+    private func callButton(_ call: String) -> some View {
+        let label = Text(call)
+            .font(.system(size: max(12, textSize - 2), weight: .semibold, design: .monospaced))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+            .foregroundStyle(Color.accentColor)
+        if model.current?.isGuest == false, !call.isEmpty {
+            Menu {
+                Button {
+                    composing = model.newDraft(OutgoingMessage(to: call, subject: "", text: ""))
+                } label: {
+                    Label("Nachricht an \(call) schreiben", systemImage: "square.and.pencil")
+                }
+            } label: {
+                label
+            }
+            .accessibilityHint("Nachricht an \(call) schreiben")
+        } else {
+            label
+        }
     }
 
     /// Where a tap on the recipient leads: the board of a bulletin, the
