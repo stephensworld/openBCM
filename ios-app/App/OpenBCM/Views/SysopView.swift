@@ -289,7 +289,15 @@ struct SysopSettingsView: View {
         accepted = false
         guard !password.isEmpty else {
             model.saveSysop(profile, password: "")
-            result = "Kein Sysop-Passwort: Sysop-Funktionen bleiben aus."
+            checking = true
+            await model.verifyStoredSysop()
+            checking = false
+            if model.hasSysop {
+                accepted = true
+                result = "Die Mailbox gibt deinem Rufzeichen ohne Passwort Sysop-Rechte (asysop.bcm). Der Sysop-Bereich ist da."
+            } else {
+                result = "Kein Sysop-Passwort: Sysop-Funktionen bleiben aus."
+            }
             return
         }
         checking = true
