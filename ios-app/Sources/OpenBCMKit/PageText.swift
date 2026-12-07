@@ -177,6 +177,35 @@ public struct PageText: Sendable {
 /// Decoding of the bytes the mailbox sends. Text is stored as it arrived:
 /// mostly ISO 8859-1, newer messages often UTF-8, all without a charset.
 public enum TextDecoding {
+    /// Text as ISO 8859-1 bytes, the way mailboxes and classic terminals
+    /// expect it. Characters beyond it are spelled in ASCII where that is
+    /// usual (`€` → `EUR`, typographic quotes and dashes), else `?`.
+    public static func latin1(_ text: String) -> [UInt8] {
+        var bytes: [UInt8] = []
+        for scalar in text.unicodeScalars {
+            if scalar.value < 0x100 {
+                bytes.append(UInt8(scalar.value))
+                continue
+            }
+            let ascii: String
+            switch scalar {
+            case "\u{20AC}": ascii = "EUR"
+            case "\u{2018}", "\u{2019}", "\u{201A}", "\u{2032}": ascii = "'"
+            case "\u{201C}", "\u{201D}", "\u{201E}", "\u{2033}": ascii = "\""
+            case "\u{2013}", "\u{2014}", "\u{2212}": ascii = "-"
+            case "\u{2026}": ascii = "..."
+            case "\u{2022}": ascii = "*"
+            case "\u{00A0}", "\u{202F}", "\u{2009}": ascii = " "
+            default:
+                // Letters with marks that ISO 8859-1 lacks: without the mark.
+                let base = String(scalar).folding(options: .diacriticInsensitive, locale: nil)
+                ascii = base.unicodeScalars.allSatisfy { $0.value < 0x80 } && !base.isEmpty ? base : "?"
+            }
+            bytes.append(contentsOf: ascii.utf8)
+        }
+        return bytes
+    }
+
     public static func decode(_ data: Data) -> String {
         if let s = String(data: data, encoding: .utf8) { return s }
         // Byte for byte as Windows-1252 (ISO 8859-1 plus the € and quotes

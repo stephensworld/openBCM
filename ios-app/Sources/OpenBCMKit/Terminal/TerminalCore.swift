@@ -631,7 +631,8 @@ public struct TerminalCore: Sendable {
     }
 
     static func line(_ text: String) -> Data {
-        var data = Data(text.utf8)
+        // ISO 8859-1 like classic terminals, not UTF-8.
+        var data = Data(TextDecoding.latin1(text))
         data.append(0x0D)
         return data
     }

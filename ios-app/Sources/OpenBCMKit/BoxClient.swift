@@ -382,9 +382,12 @@ public struct BoxClient: Sendable {
     /// (`+` for space, `%XX` for everything else that is not plain).
     static func formEncode(_ pairs: [(String, String)]) -> String {
         let plain = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._*".unicodeScalars)
+        // ISO 8859-1, as a browser sends it from the mailbox's own pages:
+        // the mailbox stores the bytes as they come, and terminals read
+        // ISO 8859-1 (or have the mailbox convert it), not UTF-8.
         func encode(_ s: String) -> String {
             var out = ""
-            for byte in s.utf8 {
+            for byte in TextDecoding.latin1(s) {
                 let scalar = Unicode.Scalar(byte)
                 if byte == 0x20 {
                     out += "+"

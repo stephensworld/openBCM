@@ -55,6 +55,7 @@ struct MessageListView: View {
         .overlay { placeholder(isEmpty: items.isEmpty) }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .contentMargins(.bottom, 80, for: .scrollContent)
         .searchable(text: $search, prompt: "Titel oder Rufzeichen")
         .refreshable { await model.load(kind, force: true) }
         .task(id: kind) { await model.load(kind) }

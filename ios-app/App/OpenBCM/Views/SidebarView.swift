@@ -141,6 +141,9 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        // Room for the search field at the bottom (iPhone), so it does not
+        // cover the last row.
+        .contentMargins(.bottom, 80, for: .scrollContent)
         .searchable(text: $boardFilter, placement: .sidebar, prompt: "Rubrik suchen")
         .navigationTitle(model.current?.title ?? "OpenBCM")
         .toolbar {

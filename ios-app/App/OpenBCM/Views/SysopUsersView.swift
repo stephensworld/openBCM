@@ -85,6 +85,7 @@ struct SysopUsersView: View {
             }
         }
         .navigationTitle("Benutzer")
+        .contentMargins(.bottom, 80, for: .scrollContent)
         .searchable(text: $query, prompt: field.title)
         .textInputAutocapitalization(field == .call || field == .bbs ? .characters : .words)
         .autocorrectionDisabled()

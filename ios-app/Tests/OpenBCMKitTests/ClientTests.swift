@@ -79,7 +79,7 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.url?.path, "/sendok")
         let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
-        XCTAssertEqual(body, "to=DL1XYZ&subj=Gr%C3%BC%C3%9Fe+%26+mehr&life=&text=Hallo%0A+nnnn%0AEnde")
+        XCTAssertEqual(body, "to=DL1XYZ&subj=Gr%FC%DFe+%26+mehr&life=&text=Hallo%0A+nnnn%0AEnde")
     }
 
     func testGuestUsesLoginNamedOnPage() async throws {
@@ -244,5 +244,10 @@ final class ClientTests: XCTestCase {
             XCTAssertEqual(error, .rejected)
         }
         XCTAssertEqual(user.requests.count, 1)
+    }
+
+    func testUmlautsSentAsLatin1() {
+        XCTAssertEqual(BoxClient.formEncode([("text", "Grüße über DB0FFL")]), "text=Gr%FC%DFe+%FCber+DB0FFL")
+        XCTAssertEqual(TextDecoding.latin1("5 € – „gut“ … č"), Array("5 EUR - \"gut\" ... c".utf8))
     }
 }
