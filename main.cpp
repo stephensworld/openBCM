@@ -793,6 +793,27 @@ int mailbef (char *befline, int echo)
     }
 #ifdef __FLAT__
 //*** HTTP ***
+  // Sysop-Anmeldung per HTTP: SYSOP/MD2/MD5 liefern nur die Abfrage, die
+  // Antwort kommt mit der naechsten Anfrage (Kopfzeile X-BCM-Sysop)
+  if (! strcmp(b->uplink, "HTTP")
+      && (cmd == sysop
+#ifdef FEATURE_MDPW
+          || cmd == md2 || cmd == md5
+#endif
+         ))
+  {
+    if (strcmp(b->logincall, m.guestcall))
+    {
+      http_sysopchallenge(cmd == sysop ? 0 :
+#ifdef FEATURE_MDPW
+                          cmd == md2 ? 2 : 5
+#else
+                          0
+#endif
+                         );
+      return 1;
+    }
+  }
   if (! strcmp (b->uplink, "HTTP")) //list of commands not available via http
     switch (cmd)
     {

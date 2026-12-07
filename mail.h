@@ -3075,6 +3075,8 @@ int     getpriv(char *befbuf,char *privname);
 void    calcMD2pw(char *MDstring, char *pw, char *MD2result);
 void    calcMD5pw(char *MDstring, char *pw, char *MD5result);
 void    genMDstring(char MDtype, char *pw, char *pwstring, char *result);
+void    http_sysopchallenge(char type);
+int     http_sysopcheck(char *answer);
 char    getMDpw(char MDtype, char *pw);
 void    getMDsysoppw(char MDtype);
 #endif

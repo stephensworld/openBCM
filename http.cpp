@@ -98,6 +98,7 @@ private:
   int  userlogin, guestlogin;
   int  pcbrowser;   // Windows-/Linux-PC laut User-Agent
   int  appclient;   // Kopfzeile X-BCM-Client: Programm will Textausgabe
+  char sysopanswer[80]; // Kopfzeile X-BCM-Sysop: Antwort auf die Abfrage
   int  guestview;   // Ansicht des Gastes fuer diese Sitzung (Cookie), 0=keine
   int  setview;     // >= 0: Sitzungs-Cookie "bcmview" setzen/loeschen
   char file[80];
@@ -473,19 +474,23 @@ void httpd::get_authorization (char *buf, int cookie)
 {
   char *search;
   char *basic;
-  char loginpw[50];
+
+  char loginpw[50];
   char *locpw;
 
   if (cookie) search = m.boxname;
   else search = "Basic";
   basic = strstr(buf, search);
-  if (basic)
+
+  if (basic)
   {
     basic += strlen(search);
     if (*basic) basic++;
     safe_strcpy(userpass, basic);
-    base64bin(basic, loginpw, 49);
-    locpw = strchr(loginpw, ':');
+
+    base64bin(basic, loginpw, 49);
+
+    locpw = strchr(loginpw, ':');
     if (locpw && locpw[0] && locpw[1])
     {
       if (cookie)
@@ -496,7 +501,8 @@ void httpd::get_authorization (char *buf, int cookie)
     }
     locpw = strchr(loginpw, ' ');
     if (locpw) *locpw = 0;
-    loginpw[NAMELEN] = 0;
+
+    loginpw[NAMELEN] = 0;
     if (cookie)
       strcpy(cookie_login, loginpw);
     else
@@ -512,7 +518,8 @@ void httpd::get_request (void)
 //*************************************************************************
 {
   char locinbuf[301];
-  char *vers;
+
+  char *vers;
 
   getline(locinbuf, sizeof(locinbuf) - 1, 1);
   if ((m.tcpiptrace == 1) || (m.tcpiptrace == 8)) httplog("RX", locinbuf);
@@ -531,6 +538,7 @@ void httpd::get_request (void)
   guestlogin = 0;
   pcbrowser = 0;
   appclient = 0;
+  *sysopanswer = 0;
   guestview = 0;
   setview = -1;
   *file = 0;
@@ -559,7 +567,8 @@ void httpd::get_request (void)
     status = 400;
     return;
   }
-  //determine protocol version
+
+  //determine protocol version
   vers = stristr(locprotocol, "HTTP/");
   if (vers != locprotocol)
   {
@@ -572,7 +581,8 @@ void httpd::get_request (void)
     status = 400;
     return;
   }
-  safe_strcpy(uri, locuri);
+
+  safe_strcpy(uri, locuri);
   if      (! stricmp(locmethod, "GET"))  method = GET;
   else if (! stricmp(locmethod, "HEAD")) method = HEAD;
   else if (! stricmp(locmethod, "POST")) method = POST;
@@ -625,7 +635,8 @@ void httpd::get_request (void)
     safe_strcpy(cookie_pw, "");
   }
 #endif
-  if (httpsurface == 0)
+
+  if (httpsurface == 0)
   {
   //check for valid url - this is really needed only if not using frames
   //when header is generated before cmd parsing
@@ -674,7 +685,8 @@ void httpd::get_request (void)
       if (stristr(locinbuf, "Authorization") == locinbuf)
       {
         get_authorization(locinbuf, 0);
-      }
+
+      }
       if (stristr(locinbuf, "Cookie") == locinbuf)
       {
         char mark[CALLEN+10];
@@ -686,9 +698,17 @@ void httpd::get_request (void)
         else
           get_authorization(locinbuf, 1);
       }
-/*      if (stristr(locinbuf, "Referer") == locinbuf)
+
+/*      if (stristr(locinbuf, "Referer") == locinbuf)
         get_field(locinbuf, referer, sizeof(referer)); */
       if (stristr(locinbuf, "X-BCM-Client:") == locinbuf) appclient = 1;
+      if (stristr(locinbuf, "X-BCM-Sysop:") == locinbuf)
+      {
+        char *a = locinbuf + 12;
+        while (*a == ' ') a++;
+        safe_strcpy(sysopanswer, a);
+        rm_crlf(sysopanswer);
+      }
       if (stristr(locinbuf, "User-Agent") == locinbuf)
       { // Windows-/Linux-PC? (Mac, iPad und Smartphones zaehlen nicht dazu)
         pcbrowser = (stristr(locinbuf, "Windows")
@@ -700,9 +720,11 @@ void httpd::get_request (void)
       }
       if (stristr(locinbuf, "Host") == locinbuf)
         get_field(locinbuf, host, sizeof(host));
-      if (stristr(locinbuf, "Content-length") == locinbuf)
+
+      if (stristr(locinbuf, "Content-length") == locinbuf)
         get_contentlength(locinbuf);
-    }
+
+    }
   }
   while (*locinbuf);
   if (logout)
@@ -768,7 +790,8 @@ void httpd::get_request (void)
       *login = *pw = 0;
     }
   }
-#ifdef _GUEST
+
+#ifdef _GUEST
   if (m.httpguestfirst || guestlogin)
   {
   //dh8ymb: falls author. fail und "not userlogin" und _guest
@@ -1072,7 +1095,8 @@ void httpd::put_header (char *title)
 //
 //*************************************************************************
 {
-  struct
+
+  struct
   { int status;
     char *phrase;
   }
@@ -1099,7 +1123,8 @@ void httpd::put_header (char *title)
   int expsec;
   char *mimestr;
   int ht = b->http;
-  FILE *wavfile = NULL;
+
+  FILE *wavfile = NULL;
   FILE *backfile = NULL;
   b->http = 1;
 
@@ -3051,7 +3076,10 @@ void httpd::start_http (char *name)
                     modern_de() ? "Zeilen umbrechen" : "Wrap lines");
         html_putf("<pre class=\"textfeld\">");
         mblogin(login, login_silent, "HTTP");
-        mailbef(cmd, 0);
+        if (*sysopanswer && ! http_sysopcheck(sysopanswer))
+          putf("Sysop: %s\n", LNG("Passwort falsch.", "wrong password."));
+        else
+          mailbef(cmd, 0);
         html_putf("</pre>");
       }
       else if (stristr(uri, "/bread/") == uri)
@@ -3365,7 +3393,8 @@ void html_putf (char *format, ...)
   int ret = _vsnprintf(cbuf, sizeof(cbuf) - 1, format, argpoint);
 #endif
   va_end(argpoint);
-  if ((m.tcpiptrace == 1) || (m.tcpiptrace == 8)) httplog("TX", s);
+
+  if ((m.tcpiptrace == 1) || (m.tcpiptrace == 8)) httplog("TX", s);
   if (ret == -1)
   {
     s[50] = 0;
@@ -3395,3 +3424,119 @@ void mblogin_http (char *name)
 }
 
 /*---------------------------------------------------------------------------*/
+
+/*---------------------------------------------------------------------------*/
+
+// Sysop-Anmeldung per HTTP. Jede Webanfrage ist eine eigene Anmeldung,
+// daher zweistufig: SYSOP, MD2 oder MD5 per /cmd liefert die Abfrage wie am
+// Terminal ("BOX> ..."), die Box merkt sich die erwartete Antwort fuer das
+// Rufzeichen (2 Minuten, nur einmal). Die naechste Anfrage bringt die
+// Antwort in der Kopfzeile "X-BCM-Sysop: <antwort>" und laeuft dann mit
+// Sysop-Rechten. Passwoerter wie bisher aus passwd.bcm (Zeile 1/2/3).
+
+#define HTTPSYSOP_SLOTS 8
+#define HTTPSYSOP_TIME  120
+
+static struct
+{
+  char call[CALLEN+1];
+  char result[40];
+  char type;
+  char pwfound;
+  time_t time;
+} httpsysop[HTTPSYSOP_SLOTS];
+
+/*---------------------------------------------------------------------------*/
+
+static void http_sysoppw (char type, char *pw, int len)
+//*************************************************************************
+//
+//  Sysop-Passwort aus passwd.bcm: Zeile 1 BayCom, 2 MD2, 3 MD5
+//
+//*************************************************************************
+{
+  FILE *f;
+  int line = type == 0 ? 1 : (type == 2 ? 2 : 3);
+  *pw = 0;
+  if ((f = s_fopen(PASSWDNAME, "srt")) != NULL)
+  {
+    for (int i = 0; i < line; i++)
+      if (! fgets(pw, len - 1, f)) { *pw = 0; break; }
+    s_fclose(f);
+  }
+  rm_crlf(pw);
+  if (strlen(pw) > 80) pw[80] = 0;
+}
+
+/*---------------------------------------------------------------------------*/
+
+void http_sysopchallenge (char type)
+//*************************************************************************
+//
+//  Gibt die Abfrage aus und merkt sich die erwartete Antwort
+//
+//*************************************************************************
+{
+  char pw[BUFLEN];
+  char request[40];
+  int i, slot = 0;
+
+  http_sysoppw(type, pw, sizeof(pw));
+  int pwfound = !! *pw;
+  if (! pwfound) strcpy(pw, datestr(ad_time(), 11)); // Attrappe
+  for (i = 0; i < HTTPSYSOP_SLOTS; i++)
+  {
+    if (! strcmp(httpsysop[i].call, b->logincall)) { slot = i; break; }
+    if (httpsysop[i].time < httpsysop[slot].time) slot = i;
+  }
+  if (type == 0)
+    genPWstring(pw, request, httpsysop[slot].result);
+#ifdef FEATURE_MDPW
+  else
+    genMDstring(type, pw, request, httpsysop[slot].result);
+#endif
+  safe_strcpy(httpsysop[slot].call, b->logincall);
+  httpsysop[slot].type = type;
+  httpsysop[slot].pwfound = pwfound;
+  httpsysop[slot].time = ad_time();
+  putf("%s> %s\n", m.boxname, request);
+}
+
+/*---------------------------------------------------------------------------*/
+
+int http_sysopcheck (char *answer)
+//*************************************************************************
+//
+//  Prueft die Antwort aus X-BCM-Sysop; bei Erfolg Sysop-Rechte fuer
+//  diese Anfrage. Jede Abfrage gilt nur einmal.
+//
+//*************************************************************************
+{
+  int ok = 0;
+  for (int i = 0; i < HTTPSYSOP_SLOTS; i++)
+  {
+    if (strcmp(httpsysop[i].call, b->logincall) || ! *httpsysop[i].call)
+      continue;
+    if (   httpsysop[i].pwfound && *httpsysop[i].result
+        && ad_time() - httpsysop[i].time <= HTTPSYSOP_TIME)
+    {
+      if (httpsysop[i].type == 0)
+        ok = strlen(answer) < 40 && !! strstr(answer, httpsysop[i].result);
+      else
+        ok = ! stricmp(answer, httpsysop[i].result);
+    }
+    memset(&httpsysop[i], 0, sizeof(httpsysop[i]));
+  }
+  if (ok)
+  {
+    b->sysop = 1;
+    cmdlog("*** HTTP sysop ok");
+    pwlog(b->logincall, b->uplink, "sysop ok");
+  }
+  else
+  {
+    cmdlog("*** HTTP sysop FAILURE ***");
+    pwlog(b->logincall, b->uplink, "sysop failure");
+  }
+  return ok;
+}

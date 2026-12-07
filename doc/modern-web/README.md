@@ -188,3 +188,26 @@ Dasselbe bewirkt die Kopfzeile `X-BCM-Client: <Programmname>` in der Anfrage:
 Die Box antwortet dann in der reinen Textansicht (wie `bcmview=3`), Listen und
 Nachrichten kommen als Text im `<pre>`-Block wie bei einer unveränderten
 OpenBCM.
+
+### Sysop-Anmeldung per HTTP
+
+Eine unveränderte OpenBCM lehnt `SYSOP`, `MD2` und `MD5` über HTTP ab
+(„Command not available via HTTP.“), weil jede Webanfrage eine eigene
+Anmeldung ist. Diese Fassung erlaubt die Anmeldung in zwei Schritten:
+
+1. `/cmd?cmd=MD5` (oder `MD2`, `SYSOP`) liefert die Abfrage wie am Terminal,
+   z. B. `DB0XXX> [1234567890]`. Die Box merkt sich die erwartete Antwort für
+   das angemeldete Rufzeichen, zwei Minuten lang und nur für einen Versuch.
+2. Die nächste Anfrage bringt die Antwort in der Kopfzeile
+   `X-BCM-Sysop: <antwort>` mit und läuft dann mit Sysop-Rechten, z. B.
+   `/cmd?cmd=PS`. Bei falscher Antwort kommt „Sysop: wrong password.“
+   (bzw. „Passwort falsch.“) und der Befehl wird nicht ausgeführt.
+
+Die Passwörter stehen wie bisher in `passwd.bcm` (Zeile 1 SYSOP, 2 MD2,
+3 MD5); Erfolg und Fehlschlag stehen in `pwlog.bcm`. Gäste können sich so
+nicht anmelden.
+
+Für unveränderte Boxen gibt es nur den Weg über `asysop.bcm`: Eine Zeile
+`RUFZEICHEN HTTP none` gibt diesem Rufzeichen bei jeder Webanfrage
+Sysop-Rechte, geprüft nur mit seinem Web-Passwort. Dann sollte `httpttypw 1`
+in `init.bcm` stehen, sonst gilt im HamNet das Namensfeld als Web-Passwort.
