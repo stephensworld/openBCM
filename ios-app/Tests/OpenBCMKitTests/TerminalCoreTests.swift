@@ -439,5 +439,9 @@ final class SysopTests: XCTestCase {
         """
         XCTAssertTrue(TerminalClient.isSysop(in: ps, callsign: "DL4STE"))
         XCTAssertFalse(TerminalClient.isSysop(in: ps.replacingOccurrences(of: "s 10", with: "  10"), callsign: "DL4STE"))
+        // PS over HTTP (asysop.bcm), name with slash
+        let web = "Task  CPUt Create Input Name      Command\ns  2  0.0s     0s    0s /DB1ABC   PS\n"
+        XCTAssertTrue(TerminalClient.isSysop(in: web, callsign: "DB1ABC"))
+        XCTAssertFalse(TerminalClient.isSysop(in: web, callsign: "DL4STE"))
     }
 }

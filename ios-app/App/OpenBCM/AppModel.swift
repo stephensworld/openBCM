@@ -409,12 +409,23 @@ final class AppModel {
         return profile.sysopVia.flatMap { id in profiles.first { $0.id == id && $0.isTerminal } }
     }
 
-    /// A sysop password is set for the current mailbox and there is an
-    /// AXUDP way to it: sysop functions show.
+    /// A sysop password is set for the current mailbox: sysop functions show.
     var hasSysop: Bool {
-        guard let profile = current, !profile.isGuest, sysopLink(for: profile) != nil else { return false }
+        guard let profile = current, !profile.isGuest else { return false }
         return !sysopPassword(for: profile).isEmpty
     }
+
+    /// Over the web an unchanged mailbox gives sysop rights only through its
+    /// asysop.bcm (`CALL HTTP none`): then each request runs as sysop, and
+    /// `PS` marks the task with `s`.
+    private func webSysop(_ profile: BoxProfile) async -> Bool {
+        guard !profile.isTerminal,
+              let text = try? await client(for: profile).command("PS") else { return false }
+        return TerminalClient.isSysop(in: text, callsign: profile.callsign)
+    }
+
+    private static let noSysopWay = "Die Mailbox gibt deinem Rufzeichen über das Web keine Sysop-Rechte (asysop.bcm), und es ist kein AXUDP-Profil gewählt."
+
 
     var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
 
@@ -431,6 +442,14 @@ final class AppModel {
     /// Checks the sysop password at the mailbox.
     func verifySysop() async throws {
         guard let profile = current else { throw BoxError.invalidAddress }
+        if await webSysop(profile) {
+            sysopVerified.insert(profile.id)
+            return
+        }
+        if !profile.isTerminal && sysopLink(for: profile) == nil {
+            sysopVerified.remove(profile.id)
+            throw BoxError.unexpected(Self.noSysopWay)
+        }
         do {
             try await sysopClient(for: profile).becomeSysop(method: profile.sysopMethod,
                                                             password: sysopPassword(for: profile))
@@ -444,6 +463,14 @@ final class AppModel {
     /// Runs a command with sysop rights; the password is checked each time.
     func sysop(_ command: String) async throws -> String {
         guard let profile = current else { throw BoxError.invalidAddress }
+        if await webSysop(profile) {
+            sysopVerified.insert(profile.id)
+            return try await client(for: profile).command(command)
+        }
+        if !profile.isTerminal && sysopLink(for: profile) == nil {
+            sysopVerified.remove(profile.id)
+            throw BoxError.unexpected(Self.noSysopWay)
+        }
         do {
             let text = try await sysopClient(for: profile).sysopCommand(
                 command, method: profile.sysopMethod, password: sysopPassword(for: profile))

@@ -50,7 +50,9 @@ struct SysopView: View {
                     .disabled(working)
                 }
             } footer: {
-                Text("Die App meldet sich über AXUDP\(viaName) mit \(methodName) als Sysop an, wie am Terminal. Die Mailbox prüft das Passwort bei jedem Befehl.")
+                Text(model.current?.isTerminal == true
+                     ? "Die App meldet sich über AXUDP mit \(methodName) als Sysop an, wie am Terminal. Die Mailbox prüft das Passwort bei jedem Befehl."
+                     : "Über das Web gibt die Mailbox Sysop-Rechte, wenn dein Rufzeichen in ihrer asysop.bcm steht (Zeile „RUFZEICHEN HTTP none“); sie prüft dann bei jeder Anfrage dein Web-Passwort. Sonst meldet sich die App über AXUDP\(viaName) mit \(methodName) an.")
             }
 
             if working {
@@ -260,7 +262,7 @@ struct SysopSettingsView: View {
                 } header: {
                     Text("Weg zur Mailbox")
                 } footer: {
-                    Text("Über die Webschnittstelle kann sich niemand als Sysop anmelden, sie vergisst die Anmeldung nach jeder Anfrage. Sysop-Befehle schickt die App deshalb über das AXUDP-Profil derselben Mailbox; alles andere bleibt bei der Webschnittstelle.")
+                    Text("Steht dein Rufzeichen in der asysop.bcm der Mailbox (Zeile „RUFZEICHEN HTTP none“, dazu httpttypw 1 in init.bcm), laufen die Sysop-Befehle über das Web. Sonst schickt die App sie über das AXUDP-Profil derselben Mailbox; die Webschnittstelle selbst kennt kein SYSOP.")
                 }
             }
             Section {
@@ -292,10 +294,6 @@ struct SysopSettingsView: View {
         model.saveSysop(profile, password: password)
         guard !password.isEmpty else {
             result = "Kein Sysop-Passwort: Sysop-Funktionen bleiben aus."
-            return
-        }
-        guard model.sysopLink(for: profile) != nil else {
-            result = "Gespeichert. Für Sysop-Aufgaben fehlt noch das AXUDP-Profil dieser Mailbox."
             return
         }
         checking = true

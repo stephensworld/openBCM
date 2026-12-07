@@ -156,10 +156,15 @@ public final class TerminalClient: MailboxService {
     }
 
     /// `s  9 235 ... DL4STE  *PS`: the own task, marked as sysop.
-    static func isSysop(in text: String, callsign: String) -> Bool {
-        text.split(whereSeparator: \.isNewline).contains { line in
+    /// Does the `PS` output mark the own task with `s` (sysop)? Over HTTP
+    /// the name reads `/CALL`.
+    public static func isSysop(in text: String, callsign: String) -> Bool {
+        let call = callsign.uppercased()
+        return text.split(whereSeparator: \.isNewline).contains { line in
             let words = line.split(separator: " ")
-            return words.first == "s" && words.contains { $0.uppercased() == callsign.uppercased() }
+            return words.first == "s" && words.contains {
+                $0.uppercased().trimmingCharacters(in: CharacterSet(charactersIn: "/")) == call
+            }
         }
     }
 
