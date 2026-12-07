@@ -50,9 +50,7 @@ struct SysopView: View {
                     .disabled(working)
                 }
             } footer: {
-                Text(model.current?.isTerminal == true
-                     ? "Die Rechte holt die App über die bestehende AXUDP-Verbindung (\(methodName))."
-                     : "Die Rechte holt die App über den Telnet-Port \(model.current?.telnetPort ?? 4719) derselben Mailbox (\(methodName)); die Webschnittstelle allein kennt keine Sysop-Anmeldung.")
+                Text("Die App meldet sich über AXUDP\(viaName) mit \(methodName) als Sysop an, wie am Terminal. Die Mailbox prüft das Passwort bei jedem Befehl.")
             }
 
             if working {
@@ -162,6 +160,12 @@ struct SysopView: View {
         }
     }
 
+    private var viaName: String {
+        guard let current = model.current, !current.isTerminal,
+              let link = model.sysopLink(for: current) else { return "" }
+        return " (Profil \(link.title))"
+    }
+
     private var methodName: String {
         switch model.current?.sysopMethod ?? .baycom {
         case .baycom: return "SYSOP"
@@ -220,10 +224,8 @@ struct SysopView: View {
 /// The sysop password and how the mailbox checks it, for one profile.
 struct SysopSettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     @State var profile: BoxProfile
     @State private var password = ""
-    @State private var tty = ""
     @State private var checking = false
     @State private var result: String?
 
@@ -244,13 +246,21 @@ struct SysopSettingsView: View {
             }
             if !profile.isTerminal {
                 Section {
-                    TextField("Telnet-Port", value: $profile.telnetPort, format: .number.grouping(.never))
-                        .keyboardType(.numberPad)
-                    SecureField("TTY-Passwort (leer = Anmeldepasswort)", text: $tty)
+                    if model.axudpProfiles.isEmpty {
+                        Text("Lege zuerst unter „Mailboxen“ ein AXUDP-Profil für diese Mailbox an.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Picker("AXUDP-Profil", selection: $profile.sysopVia) {
+                            Text("Keins").tag(UUID?.none)
+                            ForEach(model.axudpProfiles) { p in
+                                Text(p.title).tag(UUID?.some(p.id))
+                            }
+                        }
+                    }
                 } header: {
-                    Text("Telnet")
+                    Text("Weg zur Mailbox")
                 } footer: {
-                    Text("Die Webschnittstelle hat keine Sysop-Anmeldung. Für Sysop-Aufgaben verbindet sich die App deshalb kurz per Telnet mit derselben Mailbox; dafür braucht dein Rufzeichen dort ein TTY-Passwort.")
+                    Text("Über die Webschnittstelle kann sich niemand als Sysop anmelden, sie vergisst die Anmeldung nach jeder Anfrage. Sysop-Befehle schickt die App deshalb über das AXUDP-Profil derselben Mailbox; alles andere bleibt bei der Webschnittstelle.")
                 }
             }
             Section {
@@ -268,21 +278,24 @@ struct SysopSettingsView: View {
         .navigationTitle("Sysop")
         .onAppear {
             password = model.sysopPassword(for: profile)
-            tty = model.ttyPassword(for: profile)
         }
         .onDisappear {
             let saved = model.profiles.first { $0.id == profile.id }
-            if password != model.sysopPassword(for: profile) || tty != model.ttyPassword(for: profile)
-                || saved?.sysopMethod != profile.sysopMethod || saved?.telnetPort != profile.telnetPort {
-                model.saveSysop(profile, password: password, ttyPassword: tty)
+            if password != model.sysopPassword(for: profile)
+                || saved?.sysopMethod != profile.sysopMethod || saved?.sysopVia != profile.sysopVia {
+                model.saveSysop(profile, password: password)
             }
         }
     }
 
     private func check() async {
-        model.saveSysop(profile, password: password, ttyPassword: tty)
+        model.saveSysop(profile, password: password)
         guard !password.isEmpty else {
             result = "Kein Sysop-Passwort: Sysop-Funktionen bleiben aus."
+            return
+        }
+        guard model.sysopLink(for: profile) != nil else {
+            result = "Gespeichert. Für Sysop-Aufgaben fehlt noch das AXUDP-Profil dieser Mailbox."
             return
         }
         checking = true

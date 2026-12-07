@@ -30,9 +30,10 @@ struct BoxProfile: Codable, Hashable, Identifiable {
     var axudp = AXUDPSettings()
     /// How the mailbox checks the sysop password.
     var sysopMethod: SysopMethod = .baycom
-    /// Telnet port for sysop work of a web profile (the web interface keeps
-    /// no state between requests, the sysop login needs a standing link).
-    var telnetPort = 4719
+    /// For a web profile: the AXUDP profile of the same mailbox that sysop
+    /// commands go over. The web interface keeps no state between requests,
+    /// so it cannot hold the sysop login of an unchanged mailbox.
+    var sysopVia: UUID?
 
     init(name: String, host: String, port: Int, callsign: String, secure: Bool = false) {
         self.name = name
@@ -53,7 +54,7 @@ struct BoxProfile: Codable, Hashable, Identifiable {
         connection = try c.decodeIfPresent(Connection.self, forKey: .connection) ?? .web
         axudp = try c.decodeIfPresent(AXUDPSettings.self, forKey: .axudp) ?? AXUDPSettings()
         sysopMethod = try c.decodeIfPresent(SysopMethod.self, forKey: .sysopMethod) ?? .baycom
-        telnetPort = try c.decodeIfPresent(Int.self, forKey: .telnetPort) ?? 4719
+        sysopVia = try c.decodeIfPresent(UUID.self, forKey: .sysopVia)
     }
 
     var isGuest: Bool { connection == .web && callsign.isEmpty }
@@ -236,8 +237,6 @@ final class AppModel {
     private var isSendingQueue = false
     /// Open terminal links (AXUDP), one per mailbox, with what they were made from.
     @ObservationIgnored private var terminals: [UUID: (key: TerminalKey, client: TerminalClient)] = [:]
-    /// Telnet links for sysop work of web profiles.
-    @ObservationIgnored private var sysopLinks: [UUID: TerminalClient] = [:]
     /// Profiles whose sysop password the mailbox took in this app run.
     private(set) var sysopVerified: Set<UUID> = []
     /// Connection log of each AXUDP mailbox, kept while the app runs.
@@ -380,9 +379,6 @@ final class AppModel {
     /// Ends the terminal link of a mailbox, if one is open.
     private func closeLink(_ id: UUID) {
         sysopVerified.remove(id)
-        if let link = sysopLinks.removeValue(forKey: id) {
-            Task { await link.disconnect() }
-        }
         guard let open = terminals.removeValue(forKey: id) else { return }
         Task { await open.client.disconnect() }
     }
@@ -393,47 +389,43 @@ final class AppModel {
         KeychainStore.secret(.sysop, for: profile.id) ?? ""
     }
 
-    func ttyPassword(for profile: BoxProfile) -> String {
-        KeychainStore.secret(.tty, for: profile.id) ?? ""
-    }
-
     /// Saves the sysop settings of a profile; they are checked again.
-    func saveSysop(_ profile: BoxProfile, password: String, ttyPassword: String) {
+    func saveSysop(_ profile: BoxProfile, password: String) {
         KeychainStore.setSecret(password, .sysop, for: profile.id)
-        KeychainStore.setSecret(ttyPassword, .tty, for: profile.id)
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[i].sysopMethod = profile.sysopMethod
-            profiles[i].telnetPort = profile.telnetPort
+            profiles[i].sysopVia = profile.sysopVia
             storeProfiles()
         }
         sysopVerified.remove(profile.id)
-        if let link = sysopLinks.removeValue(forKey: profile.id) {
-            Task { await link.disconnect() }
-        }
     }
 
-    /// A sysop password is set for the current mailbox: sysop functions show.
+    /// AXUDP profiles a web profile can send its sysop commands over.
+    var axudpProfiles: [BoxProfile] { profiles.filter(\.isTerminal) }
+
+    /// The AXUDP profile sysop commands of `profile` go over.
+    func sysopLink(for profile: BoxProfile) -> BoxProfile? {
+        if profile.isTerminal { return profile }
+        return profile.sysopVia.flatMap { id in profiles.first { $0.id == id && $0.isTerminal } }
+    }
+
+    /// A sysop password is set for the current mailbox and there is an
+    /// AXUDP way to it: sysop functions show.
     var hasSysop: Bool {
-        guard let profile = current, !profile.isGuest else { return false }
+        guard let profile = current, !profile.isGuest, sysopLink(for: profile) != nil else { return false }
         return !sysopPassword(for: profile).isEmpty
     }
 
     var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
 
-    /// The standing link sysop commands go over: the AXUDP link, or a
-    /// telnet link to the same mailbox for a web profile.
+    /// The AXUDP link sysop commands go over: the profile's own, or for a
+    /// web profile the AXUDP profile of the same mailbox.
     private func sysopClient(for profile: BoxProfile) throws -> TerminalClient {
-        if profile.isTerminal {
-            guard let client = client(for: profile) as? TerminalClient else { throw BoxError.invalidAddress }
-            return client
+        guard let link = sysopLink(for: profile) else {
+            throw BoxError.unexpected("Für Sysop-Aufgaben fehlt ein AXUDP-Profil dieser Mailbox.")
         }
-        if let link = sysopLinks[profile.id] { return link }
-        let tty = ttyPassword(for: profile)
-        let link = try TerminalClient.telnet(host: profile.host, port: profile.telnetPort, callsign: profile.callsign,
-                                             password: tty.isEmpty ? password(for: profile) : tty,
-                                             log: linkLog(for: profile.id))
-        sysopLinks[profile.id] = link
-        return link
+        guard let client = client(for: link) as? TerminalClient else { throw BoxError.invalidAddress }
+        return client
     }
 
     /// Checks the sysop password at the mailbox.

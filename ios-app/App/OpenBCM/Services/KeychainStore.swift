@@ -13,8 +13,6 @@ enum KeychainStore {
     enum Item: String {
         /// The mailbox's sysop password (`passwd.bcm`).
         case sysop
-        /// TTY password for the telnet port, if not the login password.
-        case tty
     }
 
     static func secret(_ item: Item, for id: UUID) -> String? {
@@ -28,7 +26,6 @@ enum KeychainStore {
 
     static func deleteSecrets(for id: UUID) {
         delete(account: "\(Item.sysop.rawValue)-\(id.uuidString)")
-        delete(account: "\(Item.tty.rawValue)-\(id.uuidString)")
     }
 
     static func password(for id: UUID) -> String? {
