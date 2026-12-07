@@ -46,6 +46,14 @@ final class ParserTests: XCTestCase {
         ])
     }
 
+    func testEraseConfirmed() {
+        XCTAssertTrue(Parsers.eraseConfirmed("Message will be erased."))
+        XCTAssertTrue(Parsers.eraseConfirmed("Nachricht wird geloescht."))
+        XCTAssertFalse(Parsers.eraseConfirmed("Permission denied."))
+        XCTAssertFalse(Parsers.eraseConfirmed("Zugriff verweigert."))
+        XCTAssertFalse(Parsers.eraseConfirmed("Keine Nachricht gefunden."))
+    }
+
     func testBoardStats() throws {
         let stats = Parsers.boardStats(try fixture("db0ffl-boards-star"))
         XCTAssertEqual(stats.count, 7)

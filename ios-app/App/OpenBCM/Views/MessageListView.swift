@@ -32,21 +32,17 @@ struct MessageListView: View {
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    if model.canErase(item) {
-                        Button(role: .destructive) {
-                            pendingErase = item
-                        } label: {
-                            Label("Löschen", systemImage: "trash")
-                        }
+                    Button(role: .destructive) {
+                        pendingErase = item
+                    } label: {
+                        Label("Löschen", systemImage: "trash")
                     }
                 }
                 .contextMenu {
-                    if model.canErase(item) {
-                        Button(role: .destructive) {
-                            pendingErase = item
-                        } label: {
-                            Label("Löschen", systemImage: "trash")
-                        }
+                    Button(role: .destructive) {
+                        pendingErase = item
+                    } label: {
+                        Label("Löschen", systemImage: "trash")
                     }
                 }
             }
@@ -62,14 +58,22 @@ struct MessageListView: View {
         .searchable(text: $search, prompt: "Titel oder Rufzeichen")
         .refreshable { await model.load(kind, force: true) }
         .task(id: kind) { await model.load(kind) }
-        .confirmationDialog("Nachricht auf der Mailbox löschen?",
+        .confirmationDialog("Nachricht löschen",
                             isPresented: Binding(get: { pendingErase != nil }, set: { if !$0 { pendingErase = nil } }),
                             titleVisibility: .visible, presenting: pendingErase) { item in
-            Button("Löschen", role: .destructive) {
-                Task { await erase(item) }
+            if model.mayTryErase {
+                Button("Auf der Mailbox löschen", role: .destructive) {
+                    Task { await erase(item) }
+                }
+            }
+            Button("Nur auf diesem Gerät ausblenden") {
+                model.hide(item.ref)
+                if selection == item.ref { selection = nil }
             }
         } message: { item in
-            Text("„\(item.subject)“ wird auf der Mailbox gelöscht.")
+            Text(model.canErase(item) || !model.mayTryErase
+                 ? "„\(item.subject)“"
+                 : "„\(item.subject)“: Auf der Mailbox löschen darf nur der Absender oder der Sysop.")
         }
         .confirmationDialog("Gelesene Nachrichten löschen?", isPresented: $confirmEraseRead, titleVisibility: .visible) {
             Button("\(model.readMails.count) gelesene löschen", role: .destructive) {

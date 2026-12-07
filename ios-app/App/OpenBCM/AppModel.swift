@@ -103,6 +103,8 @@ struct BoxContent: Codable {
     var messages: [String: Message] = [:]
     /// Boards loaded for offline reading, with all their messages.
     var offlineBoards: [String] = []
+    /// Bulletins of others the user removed from view on this device only.
+    var hidden: Set<String> = []
     /// Boards (`WXCAM`) and distribution areas (`@FFL`) pinned at the top of
     /// the sidebar, in the order they were added.
     var favorites: [String] = []
@@ -123,6 +125,7 @@ struct BoxContent: Codable {
         messages = try c.decodeIfPresent([String: Message].self, forKey: .messages) ?? [:]
         offlineBoards = try c.decodeIfPresent([String].self, forKey: .offlineBoards) ?? []
         favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? []
+        hidden = try c.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
         lastSync = try c.decodeIfPresent(Date.self, forKey: .lastSync)
         unopened = try c.decodeIfPresent(Set<String>.self, forKey: .unopened) ?? []
     }
@@ -338,7 +341,28 @@ final class AppModel {
 
     // MARK: Lists
 
-    func list(_ kind: ListKind) -> [MessageSummary] { content.lists[kind.cacheKey] ?? [] }
+    func list(_ kind: ListKind) -> [MessageSummary] {
+        let items = content.lists[kind.cacheKey] ?? []
+        guard !content.hidden.isEmpty else { return items }
+        return items.filter { !content.hidden.contains(Self.key($0.ref)) }
+    }
+
+    /// Removes a message from every list on this device; the mailbox keeps it.
+    func hide(_ ref: MessageRef) {
+        content.hidden.insert(Self.key(ref))
+        persist()
+    }
+
+    var hiddenCount: Int { content.hidden.count }
+
+    func showHidden() {
+        content.hidden.removeAll()
+        persist()
+    }
+
+    /// May the user try to erase this message on the mailbox? Logged-in
+    /// users; whether the mailbox allows it (own message or sysop) it says.
+    var mayTryErase: Bool { current?.isGuest == false }
     func updated(_ kind: ListKind) -> Date? { content.updated[kind.cacheKey] }
     func isLoading(_ kind: ListKind) -> Bool { loading.contains(kind.cacheKey) }
     func error(_ kind: ListKind) -> String? { errors[kind.cacheKey] }
@@ -492,6 +516,9 @@ final class AppModel {
     func erase(_ ref: MessageRef) async throws -> String {
         guard let profile = current else { throw BoxError.invalidAddress }
         let text = try await client(for: profile).erase(ref)
+        guard Parsers.eraseConfirmed(text) else {
+            throw BoxError.unexpected(text.isEmpty ? "Die Mailbox hat das Löschen nicht bestätigt." : text)
+        }
         let key = Self.key(ref)
         if let message = content.messages[key] {
             try? FileManager.default.removeItem(at: filesFolder(of: message, profile: profile.id))

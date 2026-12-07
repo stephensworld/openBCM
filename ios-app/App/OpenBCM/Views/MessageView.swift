@@ -60,18 +60,34 @@ struct MessageView: View {
         .sheet(item: $composing) { draft in
             ComposeView(draft: draft)
         }
-        .confirmationDialog("Nachricht auf der Mailbox löschen?", isPresented: $confirmErase, titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) {
-                Task { await erase() }
+        .confirmationDialog("Nachricht löschen", isPresented: $confirmErase, titleVisibility: .visible) {
+            if model.mayTryErase {
+                Button("Auf der Mailbox löschen", role: .destructive) {
+                    Task { await erase() }
+                }
+            }
+            Button("Nur auf diesem Gerät ausblenden") {
+                model.hide(ref)
+                onErased()
             }
         } message: {
-            Text("Die Nachricht wird auf der Mailbox gelöscht und ist dann für niemanden mehr lesbar.")
+            Text(eraseHint)
         }
         .alert("Löschen fehlgeschlagen", isPresented: Binding(get: { eraseError != nil }, set: { if !$0 { eraseError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(eraseError ?? "")
         }
+    }
+
+    private var eraseHint: String {
+        guard model.mayTryErase else {
+            return "Als Gast kannst du Nachrichten nur auf diesem Gerät ausblenden."
+        }
+        if let message, model.canErase(message) {
+            return "Auf der Mailbox gelöscht ist sie für niemanden mehr lesbar. Ausgeblendet verschwindet sie nur bei dir."
+        }
+        return "Auf der Mailbox löschen darf nur der Absender oder der Sysop; die Mailbox sagt, ob es geklappt hat. Ausgeblendet verschwindet sie nur bei dir."
     }
 
     private func erase() async {
@@ -266,7 +282,7 @@ struct MessageView: View {
             } label: {
                 Label("Darstellung", systemImage: "textformat.size")
             }
-            if let message, model.canErase(message) {
+            if message != nil {
                 Button(role: .destructive) {
                     confirmErase = true
                 } label: {

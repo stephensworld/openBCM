@@ -78,6 +78,23 @@ public enum Parsers {
         return groups
     }
 
+    // MARK: Erase answer
+
+    /// The word every mailbox language puts into its erase confirmation
+    /// (`Message will be erased.`, `Nachricht wird geloescht.`).
+    private static let erasedWords = [
+        "erased", "geloescht", "gelöscht", "gelescht", "glescht", "gleschd", "jeluesch",
+        "gelaescht", "geleescht", "apagada", "borrado", "efface", "torolve", "obrisana",
+        "cancellato", "gewist", "smazan", "zmazana", "skasowan", "brisano", "silindi",
+    ]
+
+    /// Did the mailbox confirm the erase? A refusal (`Permission denied.`,
+    /// `No such message found.`) carries none of the words.
+    public static func eraseConfirmed(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return erasedWords.contains { lower.contains($0) }
+    }
+
     // MARK: Board statistics (`DIR BOARDS *`)
 
     // `VEREINE/FFL        999-999     1  14h`; empty boards end after the lifetime.

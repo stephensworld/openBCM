@@ -71,6 +71,14 @@ struct SettingsView: View {
                     Text("Gelesene und für offline geladene Bulletins bleiben so lange auf diesem Gerät. Dein Postfach bleibt immer erhalten.")
                 }
 
+                if model.hiddenCount > 0 {
+                    Section {
+                        Button("\(model.hiddenCount) ausgeblendete Nachrichten wieder zeigen") {
+                            model.showHidden()
+                        }
+                    }
+                }
+
                 Section {
                     Toggle("Klassische Ansicht", isOn: $classicView)
                 } header: {
