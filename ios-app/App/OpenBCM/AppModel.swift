@@ -498,6 +498,24 @@ final class AppModel {
         }
     }
 
+    // MARK: Users (sysop)
+
+    /// `U` search: options like `-t`, terms like `c=DB1` or `n=Hans`.
+    func searchUsers(_ arguments: String) async throws -> UserSearch {
+        Parsers.users(try await sysop("U " + arguments))
+    }
+
+    /// `A <call>` with sysop rights; nil if the mailbox does not know it.
+    func userDetails(_ call: String) async throws -> UserDetails? {
+        Parsers.userDetails(try await sysop("A " + call), call: call)
+    }
+
+    /// `SETU <call> <code> <value>`; returns the mailbox's answer.
+    func setUser(_ call: String, _ code: String, _ value: String) async throws -> String {
+        let command = "SETU \(call) \(code)" + (value.isEmpty ? "" : " \(value)")
+        return try await sysop(command).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Ends all terminal links, e.g. when the app goes to the background;
     /// the next request opens them again.
     func closeLinks() async {

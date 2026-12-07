@@ -1,0 +1,30 @@
+
+
+Eingestellte Parameter fuer DB1ABC: (siehe HELP ALTER)
+New callsign..(A NE).none
+Heimat-MYBBS...(A F).@DB0TST.#BAY.DEU.EU (05.12.2026 21:18:20z)
+Reject-Rubrik..(A R).
+Prompt.........(A P).(%b)-->
+Login-Kommando.(A C).D                   Name........(A N).Max Muster
+QTH...........(A QT).Lands hut
+ZIP-Code.......(A Z).85256
+Sprache........(A S).GB                  Zeilen......(A L).30
+Helplevel......(A H).2                   Leerzeilen.(A LF).0
+Info-Dir......(A ID).ADEKLMWYZ           User-Dir...(A UD).ADKLMTWYZ
+Info-List.....(A IL).ABDJQTWXY           User-List..(A UL).ABDJQTWXY
+Info-Read.....(A IR).ABDEILMPRTUWYZ      User-Read..(A UR).ABDEILMPRTUWYZ
+Check-Opt.....(A CH).ABDEJLMWXY          PS-Options.(A PS).
+FHold.........(A FH).0                   FWD-Delay..(A FD).0 min
+User-Forward..(A UF).passive
+Status........(A ST).0                   No-Purge...(A NO).0
+Passwordlen...(A PW).-1                  TTYPWlen..(A TTY).7
+Readlock.....(A REA).0                   FBBCheckmode (A FBB).0
+Binmode........(A B).AutoBIN             HTTP-Surface.........1
+Away...........(A A).0                   
+Notification.(A NOT).off
+Letztes D N..(Check).05.12.2026 21:18:00z
+Letztes QUIT.........07.12.2026 09:01:59z
+Letzter Login........07.12.2026 10:15:45z  via HTTP
+Logins 135, Mails erhalten 13, gelesen 55, gesendet 21
+Help Dir Read Erase Check REPly Send Alter Quit
+(DL4STE)-->

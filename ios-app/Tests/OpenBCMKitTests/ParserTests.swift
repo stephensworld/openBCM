@@ -221,4 +221,45 @@ final class ParserTests: XCTestCase {
         XCTAssertEqual(PageText.plain("<a href=\"/x\">DB1ABC</a> &gt; TEST &amp; &lt;b&gt; & mehr"), "DB1ABC > TEST & <b> & mehr")
         XCTAssertEqual(PageText.commandWords(ofLink: "/cmd?cmd=READ+amsat+2"), ["READ", "amsat", "2"])
     }
+
+    // MARK: Users
+
+    func testUserSearch() throws {
+        let text = PageText(terminal: try fixtureData("term-u-all")).text
+        let search = Parsers.users(text)
+        XCTAssertEqual(search.total, 6)
+        XCTAssertEqual(search.found, 4)
+        XCTAssertEqual(search.users.map(\.call), ["DB1ABC", "DL1XYZ", "GAST", "DL4STE"])
+        let max = search.users[0]
+        XCTAssertEqual(max.mybbs, "@DB0TST")
+        XCTAssertEqual(max.name, "Max Muster")
+        XCTAssertEqual(max.qth, "Lands hut")
+        XCTAssertEqual(max.zip, "85256")
+        XCTAssertEqual(max.logins, 135)
+        XCTAssertEqual(max.via, "HTTP")
+        XCTAssertTrue(max.hasTTYPassword)
+        XCTAssertEqual(search.users[3].mybbs, "?")
+        XCTAssertEqual(search.users[3].name, "")
+        XCTAssertEqual(search.users[3].via, "TELNET")
+    }
+
+    func testUserDetails() throws {
+        let text = PageText(terminal: try fixtureData("term-a-user")).text
+        let user = try XCTUnwrap(Parsers.userDetails(text, call: "db1abc"))
+        XCTAssertEqual(user.call, "DB1ABC")
+        XCTAssertEqual(user.value("N"), "Max Muster")
+        XCTAssertEqual(user.value("C"), "D")
+        XCTAssertEqual(user.value("QT"), "Lands hut")
+        XCTAssertEqual(user.value("F"), "@DB0TST.#BAY.DEU.EU (05.12.2026 21:18:20z)")
+        XCTAssertEqual(user.value("ST"), "0")
+        XCTAssertEqual(user.value("TTY"), "7")
+        XCTAssertEqual(user.value("FBB"), "0")
+        XCTAssertEqual(user.value("FD"), "0 min")
+        XCTAssertEqual(user.value("R"), "")
+        XCTAssertEqual(user.settings.first { $0.code == "S" }?.label, "Sprache")
+        XCTAssertTrue(user.info.contains { $0.hasPrefix("Logins") })
+        XCTAssertTrue(user.info.contains { $0.hasPrefix("HTTP-Surface") })
+        XCTAssertFalse(user.info.contains { $0.hasSuffix(">") })
+        XCTAssertNil(Parsers.userDetails("DB9XXX ist hier nicht bekannt.\n", call: "DB9XXX"))
+    }
 }

@@ -1,0 +1,10 @@
+
+
+Call   Mybbs   Name         QTH          ZIP    Logs Last via     PTHRSUNAFS
+DB1ABC @DB0TST Max Muster   Lands hut    85256   135  42m HTTP    212000000GB
+DL1XYZ @DB0TST Eva                                34  37h HTTP    012000000DL
+GAST   ?DB0TST Gast                                6  36h HTTP    012000000GB
+DL4STE ?                                           5   4s TELNET  002000000DL
+6 Benutzer, 4 gefunden.
+Help Dir Read Erase Check REPly Send Alter Quit
+(DL4STE)-->

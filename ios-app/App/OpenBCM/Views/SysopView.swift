@@ -22,9 +22,6 @@ struct SysopView: View {
     @State private var maxLifetime = ""
     @State private var minLifetime = ""
 
-    @State private var user = ""
-    @State private var userName = ""
-    @State private var userTTY = ""
 
     @State private var freeCommand = ""
     @State private var confirm: Pending?
@@ -121,28 +118,15 @@ struct SysopView: View {
             }
 
             Section {
-                TextField("Rufzeichen", text: $user)
-                Button("Einstellungen anzeigen") { run(["A \(clean(user))"]) }
-                    .disabled(clean(user).isEmpty || working)
-                TextField("Name (im HamNet das Web-Passwort)", text: $userName)
-                Button("Benutzer anlegen bzw. Name setzen") {
-                    run(["SETU \(clean(user)) NAME \(userName.trimmingCharacters(in: .whitespaces))"])
+                NavigationLink {
+                    SysopUsersView()
+                } label: {
+                    Label("Benutzerverwaltung", systemImage: "person.2")
                 }
-                .disabled(clean(user).isEmpty || userName.trimmingCharacters(in: .whitespaces).isEmpty || working)
-                SecureField("TTY-Passwort (Telnet, Web aus dem Internet)", text: $userTTY)
-                Button("TTY-Passwort setzen") {
-                    run(["SETU \(clean(user)) TTYPW \(userTTY)"])
-                }
-                .disabled(clean(user).isEmpty || userTTY.isEmpty || userTTY.contains(" ") || working)
-                Button("Benutzer löschen", role: .destructive) {
-                    let call = clean(user)
-                    confirm = Pending(title: "Benutzer \(call) mit allen Einstellungen löschen?", commands: ["SETU \(call) DELETE"])
-                }
-                .disabled(clean(user).isEmpty || working)
             } header: {
                 Text("Benutzer")
             } footer: {
-                Text("Das TTY-Passwort gilt für Telnet und für die Webschnittstelle aus dem Internet, höchstens 8 Zeichen. Im HamNet meldet man sich im Web mit dem Namen an.")
+                Text("Benutzer suchen, ansehen, anlegen, ändern und löschen.")
             }
 
             Section {
