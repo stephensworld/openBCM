@@ -249,16 +249,20 @@ public struct BoxClient: Sendable {
     /// Runs `command` with sysop rights over the web, logging in for this
     /// one request; throws ``SysopError``.
     public func sysopCommand(_ command: String, method: SysopMethod, password: String) async throws -> (text: String, way: SysopWay) {
-        let ps = try await run("PS").text
-        if TerminalClient.isSysop(in: ps, callsign: account.callsign) {
-            return (try await run(command).text, .always)
-        }
+        guard command.count <= Self.maxCommandLength else { throw BoxError.invalidName(command) }
+        // The password check comes first wherever the mailbox offers it, so
+        // a wrong password is refused even if asysop.bcm would let one in.
         let reply = try await run(method.command).text
         guard let answer = reply.split(whereSeparator: \.isNewline).lazy
             .compactMap({ method.answer(to: String($0).trimmingCharacters(in: .whitespaces), password: password) })
             .first
-        else { throw SysopError.notOffered }
-        guard command.count <= Self.maxCommandLength else { throw BoxError.invalidName(command) }
+        else {
+            // An older mailbox: sysop rights only through asysop.bcm, where
+            // the mailbox does not check this password.
+            let ps = try await run("PS").text
+            guard TerminalClient.isSysop(in: ps, callsign: account.callsign) else { throw SysopError.notOffered }
+            return (try await run(command).text, .always)
+        }
         var request = try makeRequest(path: "/cmd", query: [("cmd", command)])
         request.setValue(answer, forHTTPHeaderField: "X-BCM-Sysop")
         let text = try await perform(request).text

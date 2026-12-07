@@ -412,10 +412,42 @@ final class AppModel {
         return profile.sysopVia.flatMap { id in profiles.first { $0.id == id && $0.isTerminal } }
     }
 
-    /// A sysop password is set for the current mailbox: sysop functions show.
+    /// Sysop functions show only once the mailbox has confirmed the sysop
+    /// password in this app run (or its asysop.bcm gives sysop rights).
     var hasSysop: Bool {
         guard let profile = current, !profile.isGuest else { return false }
+        return sysopVerified.contains(profile.id)
+    }
+
+    /// A sysop password is stored for the current mailbox.
+    var hasSysopPassword: Bool {
+        guard let profile = current, !profile.isGuest else { return false }
         return !sysopPassword(for: profile).isEmpty
+    }
+
+    /// Profiles whose old mailbox gives sysop rights through asysop.bcm,
+    /// without checking the sysop password.
+    private(set) var sysopByAsysop: Set<UUID> = []
+
+    /// Checks a sysop password at the mailbox and keeps it only if the
+    /// mailbox takes it. A refused password is not stored.
+    func checkSysop(_ profile: BoxProfile, password: String) async throws {
+        let previous = sysopPassword(for: profile)
+        saveSysop(profile, password: password)
+        do {
+            try await verifySysop()
+        } catch {
+            if AppModel.describe(error) == Self.sysopRejected {
+                KeychainStore.setSecret(previous == password ? "" : previous, .sysop, for: profile.id)
+            }
+            throw error
+        }
+    }
+
+    /// Checks a stored sysop password quietly, e.g. at start.
+    func verifyStoredSysop() async {
+        guard hasSysopPassword, !isSysopVerified else { return }
+        try? await verifySysop()
     }
 
     var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
@@ -438,7 +470,7 @@ final class AppModel {
         """
     }
 
-    private static let sysopRejected = "Die Mailbox hat das Sysop-Passwort nicht angenommen."
+    static let sysopRejected = "Die Mailbox hat das Sysop-Passwort nicht angenommen."
 
     /// Runs a command with sysop rights: over the web if the mailbox allows
     /// it, else over AXUDP (the profile's own link or the chosen one).
@@ -448,6 +480,7 @@ final class AppModel {
             do {
                 let result = try await web.sysopCommand(command, method: profile.sysopMethod, password: password)
                 sysopNeedsSetup.remove(profile.id)
+                if result.way == .always { sysopByAsysop.insert(profile.id) } else { sysopByAsysop.remove(profile.id) }
                 return (result.text, true)
             } catch BoxClient.SysopError.rejected {
                 throw BoxError.unexpected(Self.sysopRejected)

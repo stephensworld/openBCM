@@ -171,6 +171,7 @@ struct SidebarView: View {
             await model.loadBoards()
             await model.load(.mailbox)
             _ = try? await model.loadSysopCall()
+            await model.verifyStoredSysop()
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView()

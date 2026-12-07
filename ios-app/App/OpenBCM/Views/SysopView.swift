@@ -220,6 +220,7 @@ struct SysopSettingsView: View {
     @State private var password = ""
     @State private var checking = false
     @State private var result: String?
+    @State private var accepted = false
 
     var body: some View {
         Form {
@@ -263,7 +264,9 @@ struct SysopSettingsView: View {
                 }
                 .disabled(checking)
                 if let result {
-                    Text(result).font(.footnote)
+                    Label(result, systemImage: accepted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(accepted ? .green : .red)
                 }
             }
         }
@@ -272,27 +275,39 @@ struct SysopSettingsView: View {
             password = model.sysopPassword(for: profile)
         }
         .onDisappear {
+            // Only the way to the mailbox is kept without a check; the
+            // password only once the mailbox has taken it.
             let saved = model.profiles.first { $0.id == profile.id }
-            if password != model.sysopPassword(for: profile)
-                || saved?.sysopMethod != profile.sysopMethod || saved?.sysopVia != profile.sysopVia {
-                model.saveSysop(profile, password: password)
+            if saved?.sysopMethod != profile.sysopMethod || saved?.sysopVia != profile.sysopVia {
+                model.saveSysop(profile, password: model.sysopPassword(for: profile))
             }
         }
     }
 
     private func check() async {
-        model.saveSysop(profile, password: password)
+        result = nil
+        accepted = false
         guard !password.isEmpty else {
+            model.saveSysop(profile, password: "")
             result = "Kein Sysop-Passwort: Sysop-Funktionen bleiben aus."
             return
         }
         checking = true
         defer { checking = false }
         do {
-            try await model.verifySysop()
-            result = "Die Mailbox hat das Sysop-Passwort angenommen."
+            try await model.checkSysop(profile, password: password)
+            accepted = true
+            result = model.sysopByAsysop.contains(profile.id)
+                ? "Diese ältere Mailbox gibt deinem Rufzeichen über asysop.bcm Sysop-Rechte. Das Passwort prüft sie dabei nicht."
+                : "Die Mailbox hat das Sysop-Passwort angenommen. Der Sysop-Bereich ist jetzt da."
         } catch {
-            result = AppModel.describe(error)
+            let text = AppModel.describe(error)
+            if text == AppModel.sysopRejected {
+                password = ""
+                result = "Falsches Sysop-Passwort: Die Mailbox hat es abgelehnt. Es wurde nicht gespeichert, die Sysop-Funktionen bleiben aus."
+            } else {
+                result = text
+            }
         }
     }
 }

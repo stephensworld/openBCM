@@ -76,7 +76,8 @@ struct SettingsView: View {
                         NavigationLink {
                             SysopSettingsView(profile: current)
                         } label: {
-                            Label(model.hasSysop ? "Sysop-Passwort hinterlegt" : "Sysop-Passwort hinterlegen",
+                            Label(model.hasSysop ? "Sysop: von der Mailbox bestätigt"
+                                  : (model.hasSysopPassword ? "Sysop: noch nicht bestätigt" : "Sysop-Passwort hinterlegen"),
                                   systemImage: "key")
                         }
                     } header: {
