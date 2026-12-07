@@ -23,6 +23,11 @@ struct SidebarView: View {
                         Label("Mein Postfach", systemImage: "tray.full")
                     }
                     .badge(model.unreadCount)
+                    Button {
+                        composing = model.newDraft()
+                    } label: {
+                        Label("Neue Nachricht schreiben", systemImage: "square.and.pencil")
+                    }
                 }
                 NavigationLink(value: ListKind.new) {
                     Label("Neue Bulletins", systemImage: "sparkles")
