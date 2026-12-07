@@ -34,6 +34,8 @@ struct MessageView: View {
     @AppStorage("textSize") private var textSize = 16.0
     @AppStorage("wrapLines") private var wrapLines = true
     @AppStorage("classicView") private var classicView = false
+    /// Technical details open by default; folding is remembered.
+    @AppStorage("detailsOpen") private var detailsOpen = true
 
     var body: some View {
         Group {
@@ -196,12 +198,8 @@ struct MessageView: View {
     }
 
     private func details(_ m: Message) -> some View {
-        // Always open and above the text (Stephan's wish): no tap needed.
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Technische Angaben")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
+        // Above the text, open by default; can be folded, and stays so.
+        DisclosureGroup(isExpanded: $detailsOpen) {
             VStack(alignment: .leading, spacing: 8) {
                 detailRow("Nummer", "\(m.ref.board) \(m.ref.number)")
                 if let lines = m.lines, let bytes = m.bytes {
@@ -217,7 +215,15 @@ struct MessageView: View {
                     detailRow("Weiterleitung", m.routing.joined(separator: "\n"))
                 }
             }
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text("Technische Angaben")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
         }
+        .tint(.secondary)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
