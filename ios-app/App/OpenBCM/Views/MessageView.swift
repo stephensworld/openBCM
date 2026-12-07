@@ -113,6 +113,7 @@ struct MessageView: View {
                         .textSelection(.enabled)
 
                     header(m)
+                    details(m)
                 }
 
                 Divider()
@@ -125,10 +126,7 @@ struct MessageView: View {
                     AttachmentView(file: file, message: m)
                 }
 
-                if !classicView {
-                    details(m)
-                        .padding(.top, 8)
-                }
+
             }
             .padding()
             .frame(maxWidth: 820, alignment: .leading)
@@ -198,7 +196,12 @@ struct MessageView: View {
     }
 
     private func details(_ m: Message) -> some View {
-        DisclosureGroup("Technische Angaben") {
+        // Always open and above the text (Stephan's wish): no tap needed.
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Technische Angaben")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
             VStack(alignment: .leading, spacing: 8) {
                 detailRow("Nummer", "\(m.ref.board) \(m.ref.number)")
                 if let lines = m.lines, let bytes = m.bytes {
@@ -214,10 +217,11 @@ struct MessageView: View {
                     detailRow("Weiterleitung", m.routing.joined(separator: "\n"))
                 }
             }
-            .padding(.top, 8)
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
         .font(.subheadline)
-        .tint(.secondary)
     }
 
     private func detailRow(_ name: String, _ value: String) -> some View {
