@@ -71,6 +71,19 @@ struct SettingsView: View {
                     Text("Gelesene und für offline geladene Bulletins bleiben so lange auf diesem Gerät. Dein Postfach bleibt immer erhalten.")
                 }
 
+                if let current = model.current, !current.isGuest {
+                    Section {
+                        NavigationLink {
+                            SysopSettingsView(profile: current)
+                        } label: {
+                            Label(model.hasSysop ? "Sysop-Passwort hinterlegt" : "Sysop-Passwort hinterlegen",
+                                  systemImage: "key")
+                        }
+                    } header: {
+                        Text("Sysop für \(current.title)")
+                    }
+                }
+
                 if model.hiddenCount > 0 {
                     Section {
                         Button("\(model.hiddenCount) ausgeblendete Nachrichten wieder zeigen") {

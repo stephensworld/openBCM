@@ -103,6 +103,16 @@ struct SidebarView: View {
                 Text("Bulletins nach Rubrik (d b)")
             }
 
+            if model.hasSysop {
+                Section {
+                    NavigationLink(value: ListKind.sysop) {
+                        Label("Sysop-Bereich", systemImage: model.isSysopVerified ? "checkmark.shield.fill" : "shield")
+                    }
+                } header: {
+                    Text("Sysop")
+                }
+            }
+
             Section(isExpanded: $systemExpanded) {
                 ForEach(SystemPage.allCases) { page in
                     NavigationLink(value: ListKind.system(page)) {

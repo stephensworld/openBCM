@@ -28,6 +28,11 @@ struct BoxProfile: Codable, Hashable, Identifiable {
     var connection: Connection = .web
     /// Addresses of the AX.25 link; used with ``Connection/axudp``.
     var axudp = AXUDPSettings()
+    /// How the mailbox checks the sysop password.
+    var sysopMethod: SysopMethod = .baycom
+    /// Telnet port for sysop work of a web profile (the web interface keeps
+    /// no state between requests, the sysop login needs a standing link).
+    var telnetPort = 4719
 
     init(name: String, host: String, port: Int, callsign: String, secure: Bool = false) {
         self.name = name
@@ -47,6 +52,8 @@ struct BoxProfile: Codable, Hashable, Identifiable {
         secure = try c.decodeIfPresent(Bool.self, forKey: .secure) ?? false
         connection = try c.decodeIfPresent(Connection.self, forKey: .connection) ?? .web
         axudp = try c.decodeIfPresent(AXUDPSettings.self, forKey: .axudp) ?? AXUDPSettings()
+        sysopMethod = try c.decodeIfPresent(SysopMethod.self, forKey: .sysopMethod) ?? .baycom
+        telnetPort = try c.decodeIfPresent(Int.self, forKey: .telnetPort) ?? 4719
     }
 
     var isGuest: Bool { connection == .web && callsign.isEmpty }
@@ -81,6 +88,8 @@ enum ListKind: Hashable, Codable {
     case search
     /// A system page shown as the mailbox's text (`log`, `ps`, `v`, ...).
     case system(SystemPage)
+    /// Sysop work: boards, users, passwords (with a sysop password only).
+    case sysop
 
     var cacheKey: String {
         switch self {
@@ -91,6 +100,7 @@ enum ListKind: Hashable, Codable {
         case .outbox: return "outbox"
         case .search: return "search"
         case .system(let page): return "sys:" + page.rawValue
+        case .sysop: return "sysop"
         }
     }
 }
@@ -226,6 +236,10 @@ final class AppModel {
     private var isSendingQueue = false
     /// Open terminal links (AXUDP), one per mailbox, with what they were made from.
     @ObservationIgnored private var terminals: [UUID: (key: TerminalKey, client: TerminalClient)] = [:]
+    /// Telnet links for sysop work of web profiles.
+    @ObservationIgnored private var sysopLinks: [UUID: TerminalClient] = [:]
+    /// Profiles whose sysop password the mailbox took in this app run.
+    private(set) var sysopVerified: Set<UUID> = []
     /// Connection log of each AXUDP mailbox, kept while the app runs.
     @ObservationIgnored private var linkLogs: [UUID: LinkLog] = [:]
 
@@ -308,6 +322,7 @@ final class AppModel {
     func delete(_ profile: BoxProfile) {
         closeLink(profile.id)
         KeychainStore.deletePassword(for: profile.id)
+        KeychainStore.deleteSecrets(for: profile.id)
         try? FileManager.default.removeItem(at: contentURL(profile.id))
         try? FileManager.default.removeItem(at: filesRoot(profile.id))
         profiles.removeAll { $0.id == profile.id }
@@ -364,8 +379,88 @@ final class AppModel {
 
     /// Ends the terminal link of a mailbox, if one is open.
     private func closeLink(_ id: UUID) {
+        sysopVerified.remove(id)
+        if let link = sysopLinks.removeValue(forKey: id) {
+            Task { await link.disconnect() }
+        }
         guard let open = terminals.removeValue(forKey: id) else { return }
         Task { await open.client.disconnect() }
+    }
+
+    // MARK: Sysop
+
+    func sysopPassword(for profile: BoxProfile) -> String {
+        KeychainStore.secret(.sysop, for: profile.id) ?? ""
+    }
+
+    func ttyPassword(for profile: BoxProfile) -> String {
+        KeychainStore.secret(.tty, for: profile.id) ?? ""
+    }
+
+    /// Saves the sysop settings of a profile; they are checked again.
+    func saveSysop(_ profile: BoxProfile, password: String, ttyPassword: String) {
+        KeychainStore.setSecret(password, .sysop, for: profile.id)
+        KeychainStore.setSecret(ttyPassword, .tty, for: profile.id)
+        if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
+            profiles[i].sysopMethod = profile.sysopMethod
+            profiles[i].telnetPort = profile.telnetPort
+            storeProfiles()
+        }
+        sysopVerified.remove(profile.id)
+        if let link = sysopLinks.removeValue(forKey: profile.id) {
+            Task { await link.disconnect() }
+        }
+    }
+
+    /// A sysop password is set for the current mailbox: sysop functions show.
+    var hasSysop: Bool {
+        guard let profile = current, !profile.isGuest else { return false }
+        return !sysopPassword(for: profile).isEmpty
+    }
+
+    var isSysopVerified: Bool { currentID.map { sysopVerified.contains($0) } ?? false }
+
+    /// The standing link sysop commands go over: the AXUDP link, or a
+    /// telnet link to the same mailbox for a web profile.
+    private func sysopClient(for profile: BoxProfile) throws -> TerminalClient {
+        if profile.isTerminal {
+            guard let client = client(for: profile) as? TerminalClient else { throw BoxError.invalidAddress }
+            return client
+        }
+        if let link = sysopLinks[profile.id] { return link }
+        let tty = ttyPassword(for: profile)
+        let link = try TerminalClient.telnet(host: profile.host, port: profile.telnetPort, callsign: profile.callsign,
+                                             password: tty.isEmpty ? password(for: profile) : tty,
+                                             log: linkLog(for: profile.id))
+        sysopLinks[profile.id] = link
+        return link
+    }
+
+    /// Checks the sysop password at the mailbox.
+    func verifySysop() async throws {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        do {
+            try await sysopClient(for: profile).becomeSysop(method: profile.sysopMethod,
+                                                            password: sysopPassword(for: profile))
+            sysopVerified.insert(profile.id)
+        } catch {
+            sysopVerified.remove(profile.id)
+            throw error
+        }
+    }
+
+    /// Runs a command with sysop rights; the password is checked each time.
+    func sysop(_ command: String) async throws -> String {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        do {
+            let text = try await sysopClient(for: profile).sysopCommand(
+                command, method: profile.sysopMethod, password: sysopPassword(for: profile))
+            sysopVerified.insert(profile.id)
+            return text
+        } catch {
+            if case BoxError.unexpected = error { sysopVerified.remove(profile.id) }
+            throw error
+        }
     }
 
     /// Ends all terminal links, e.g. when the app goes to the background;
@@ -409,9 +504,11 @@ final class AppModel {
         return try await client(for: profile).command(page.rawValue)
     }
 
-    /// May the user try to erase this message on the mailbox? Logged-in
-    /// users; whether the mailbox allows it (own message or sysop) it says.
-    var mayTryErase: Bool { current?.isGuest == false }
+    /// May the user erase on the mailbox? Own messages, others' only with
+    /// a sysop password set.
+    func mayErase(_ item: MessageSummary) -> Bool { canErase(item) || hasSysop }
+    func mayErase(_ message: Message) -> Bool { canErase(message) || hasSysop }
+
     func updated(_ kind: ListKind) -> Date? { content.updated[kind.cacheKey] }
     func isLoading(_ kind: ListKind) -> Bool { loading.contains(kind.cacheKey) }
     func error(_ kind: ListKind) -> String? { errors[kind.cacheKey] }
@@ -430,7 +527,7 @@ final class AppModel {
     func load(_ kind: ListKind, force: Bool = false) async {
         guard let profile = current else { return }
         switch kind {
-        case .outbox, .search, .system: return
+        case .outbox, .search, .system, .sysop: return
         case .mailbox where profile.isGuest: return
         default: await loadList(kind, profile: profile, force: force)
         }
@@ -450,7 +547,7 @@ final class AppModel {
             case .mailbox: items = try await box.mailbox().reversed()
             case .board(let name): items = try await box.list(board: name, newest: 100).reversed()
             case .distribution(let area): items = try await box.check(at: area)
-            case .outbox, .search, .system: return
+            case .outbox, .search, .system, .sysop: return
             }
             guard currentID == profile.id else { return }
             content.lists[key] = items
@@ -564,7 +661,15 @@ final class AppModel {
     /// Erases a message on the mailbox; returns the mailbox's words.
     func erase(_ ref: MessageRef) async throws -> String {
         guard let profile = current else { throw BoxError.invalidAddress }
-        let text = try await client(for: profile).erase(ref)
+        let own = ref.board == profile.callsign
+            || content.messages[Self.key(ref)]?.from == profile.callsign
+            || content.lists.values.contains { $0.contains { $0.ref == ref && $0.from == profile.callsign } }
+        let text: String
+        if !own && hasSysop {
+            text = try await sysop("ERASE \(try BoxClient.checkedName(ref.board)) \(ref.number)")
+        } else {
+            text = try await client(for: profile).erase(ref)
+        }
         guard Parsers.eraseConfirmed(text) else {
             throw BoxError.unexpected(text.isEmpty ? "Die Mailbox hat das Löschen nicht bestätigt." : text)
         }

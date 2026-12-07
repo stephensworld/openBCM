@@ -61,7 +61,7 @@ struct MessageView: View {
             ComposeView(draft: draft)
         }
         .confirmationDialog("Nachricht löschen", isPresented: $confirmErase, titleVisibility: .visible) {
-            if model.mayTryErase {
+            if let message, model.mayErase(message) {
                 Button("Auf der Mailbox löschen", role: .destructive) {
                     Task { await erase() }
                 }
@@ -81,13 +81,13 @@ struct MessageView: View {
     }
 
     private var eraseHint: String {
-        guard model.mayTryErase else {
-            return "Als Gast kannst du Nachrichten nur auf diesem Gerät ausblenden."
-        }
         if let message, model.canErase(message) {
             return "Auf der Mailbox gelöscht ist sie für niemanden mehr lesbar. Ausgeblendet verschwindet sie nur bei dir."
         }
-        return "Auf der Mailbox löschen darf nur der Absender oder der Sysop; die Mailbox sagt, ob es geklappt hat. Ausgeblendet verschwindet sie nur bei dir."
+        if model.hasSysop {
+            return "Als Sysop löschst du sie auf der Mailbox für alle. Ausgeblendet verschwindet sie nur bei dir."
+        }
+        return "Fremde Nachrichten kannst du nur ausblenden. Auf der Mailbox löschen geht mit einem Sysop-Passwort (Einstellungen)."
     }
 
     private func erase() async {

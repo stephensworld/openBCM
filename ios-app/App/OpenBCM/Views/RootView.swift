@@ -53,6 +53,8 @@ struct MainView: View {
                 OutboxView()
             case .search?:
                 SearchView(selection: $message)
+            case .sysop?:
+                SysopView()
             case .system(let page)?:
                 SystemTextView(page: page)
                     .id(page)

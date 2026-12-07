@@ -61,7 +61,7 @@ struct MessageListView: View {
         .confirmationDialog("Nachricht löschen",
                             isPresented: Binding(get: { pendingErase != nil }, set: { if !$0 { pendingErase = nil } }),
                             titleVisibility: .visible, presenting: pendingErase) { item in
-            if model.mayTryErase {
+            if model.mayErase(item) {
                 Button("Auf der Mailbox löschen", role: .destructive) {
                     Task { await erase(item) }
                 }
@@ -71,9 +71,11 @@ struct MessageListView: View {
                 if selection == item.ref { selection = nil }
             }
         } message: { item in
-            Text(model.canErase(item) || !model.mayTryErase
+            Text(model.canErase(item)
                  ? "„\(item.subject)“"
-                 : "„\(item.subject)“: Auf der Mailbox löschen darf nur der Absender oder der Sysop.")
+                 : model.hasSysop
+                 ? "„\(item.subject)“: Auf der Mailbox löschst du sie als Sysop."
+                 : "„\(item.subject)“: Fremde Nachrichten auf der Mailbox löschen geht nur mit Sysop-Passwort (Einstellungen).")
         }
         .confirmationDialog("Gelesene Nachrichten löschen?", isPresented: $confirmEraseRead, titleVisibility: .visible) {
             Button("\(model.readMails.count) gelesene löschen", role: .destructive) {
@@ -191,6 +193,7 @@ struct MessageListView: View {
         case .outbox: return "Postausgang"
         case .search: return "Suchen"
         case .system(let page): return page.title
+        case .sysop: return "Sysop"
         }
     }
 

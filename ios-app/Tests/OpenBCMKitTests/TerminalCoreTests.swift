@@ -400,3 +400,44 @@ final class TerminalCoreTests: XCTestCase {
         XCTAssertEqual(page.lines.map(\.text), ["a <b> &amp; c", "", "d"])
     }
 }
+
+final class SysopTests: XCTestCase {
+    func testDigests() {
+        XCTAssertEqual(MD5.hex(Array("".utf8)), "d41d8cd98f00b204e9800998ecf8427e")
+        XCTAssertEqual(MD5.hex(Array("abc".utf8)), "900150983cd24fb0d6963f7d28e17f72")
+        XCTAssertEqual(MD2.hex(Array("".utf8)), "8350e5a3e24c153df2275c9f80692773")
+        XCTAssertEqual(MD2.hex(Array("abc".utf8)), "da853b0d3f88d99b30283a69e6ded6bb")
+    }
+
+    func testAnswers() {
+        XCTAssertEqual(SysopMethod.baycom.answer(to: "DB0TST> 3 1 5 2 4", password: "abcde"), "caebd")
+        XCTAssertEqual(SysopMethod.md5.answer(to: "DB0TST> [1234567890]", password: "geheim"),
+                       MD5.hex(Array("1234567890geheim".utf8)))
+        XCTAssertNil(SysopMethod.md5.answer(to: "DB0TST> 3 1 5 2 4", password: "x"))
+    }
+
+    func testSysopDialog() {
+        var core = TerminalCore(configuration: TerminalConfiguration(promptSettle: 0))
+        let t0 = Date()
+        _ = core.handle(.linkUp(now: t0))
+        _ = core.handle(.received(Data("Hallo\r(DB1ABC)-->".utf8), now: t0))
+        XCTAssertTrue(core.isReady)
+        var out = core.handle(.start(.sysop(.baycom, password: "abcde"), now: t0))
+        XCTAssertEqual(out, [.send(Data("SYSOP\r".utf8))])
+        out = core.handle(.received(Data("DB0TST> 2 2 4 1 5\r".utf8), now: t0))
+        XCTAssertEqual(out, [.send(Data("bbdae\r".utf8))])
+        out = core.handle(.received(Data("(DB1ABC)-->".utf8), now: t0))
+        XCTAssertTrue(core.isReady)
+        XCTAssertEqual(out.count, 1)
+    }
+
+    func testPsSysopMark() {
+        let ps = """
+        Task Event Kdeb  CPUt Create Input Name      Command
+           3 246    000  0.1s    5h        logind
+        s 10 235    101  3.5s   66m    0s  DL4STE   *ps
+        """
+        XCTAssertTrue(TerminalClient.isSysop(in: ps, callsign: "DL4STE"))
+        XCTAssertFalse(TerminalClient.isSysop(in: ps.replacingOccurrences(of: "s 10", with: "  10"), callsign: "DL4STE"))
+    }
+}

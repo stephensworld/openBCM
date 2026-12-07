@@ -116,6 +116,53 @@ public final class TerminalClient: MailboxService {
         return TerminalClient(callsign: settings.loginCallsign, session: session)
     }
 
+    /// A client for the mailbox's telnet port (sysop work for a mailbox
+    /// read over the web). Login with the callsign and its TTY password.
+    public static func telnet(host: String, port: Int, callsign: String, password: String,
+                              log: LinkLog? = nil) throws -> TerminalClient {
+        let host = host.trimmingCharacters(in: .whitespaces)
+        let call = try BoxClient.checkedName(callsign)
+        guard !host.isEmpty, !host.contains(" "), (1...65535).contains(port) else { throw BoxError.invalidAddress }
+        let configuration = TerminalConfiguration(loginCallsign: call, password: password,
+                                                  loginTimeout: 30, responseTimeout: 60, telnetLineEnds: true)
+        let p = UInt16(port)
+        let session = TerminalSession(configuration: configuration, log: log) {
+            TCPStream(host: host, port: p)
+        }
+        return TerminalClient(callsign: call, session: session)
+    }
+
+    // MARK: Sysop
+
+    /// Asks for sysop rights and checks that the mailbox gave them: in the
+    /// process list (`PS`) a sysop's own task is marked with `s`. Throws if
+    /// the password was not taken. The rights last as long as the link.
+    public func becomeSysop(method: SysopMethod, password: String) async throws {
+        guard !password.isEmpty else { throw BoxError.unexpected("Kein Sysop-Passwort hinterlegt.") }
+        _ = try await session.perform(.sysop(method, password: password))
+        let ps = try await run("PS")
+        guard Self.isSysop(in: ps.text, callsign: callsign) else {
+            throw BoxError.unexpected("Die Mailbox hat das Sysop-Passwort nicht angenommen.")
+        }
+    }
+
+    /// Sysop rights, then a command; returns the mailbox's text.
+    public func sysopCommand(_ command: String, method: SysopMethod, password: String) async throws -> String {
+        guard !command.contains("\r"), !command.contains("\n") else { throw BoxError.invalidName(command) }
+        try await becomeSysop(method: method, password: password)
+        // Not repeated after a link loss: it may change something.
+        let reply = try await session.perform(.command(command, binary: false))
+        return PageText(terminal: reply.text).text
+    }
+
+    /// `s  9 235 ... DL4STE  *PS`: the own task, marked as sysop.
+    static func isSysop(in text: String, callsign: String) -> Bool {
+        text.split(whereSeparator: \.isNewline).contains { line in
+            let words = line.split(separator: " ")
+            return words.first == "s" && words.contains { $0.uppercased() == callsign.uppercased() }
+        }
+    }
+
     // MARK: MailboxService
 
     @discardableResult

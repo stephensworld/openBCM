@@ -46,8 +46,44 @@ public struct TerminalConfiguration: Sendable, Hashable {
     }
 }
 
+/// How the mailbox checks the sysop password (`passwd.bcm`: line 1 for
+/// `SYSOP`, line 2 for `MD2`, line 3 for `MD5`).
+public enum SysopMethod: String, Sendable, Hashable, Codable, CaseIterable {
+    /// `SYSOP`: five positions, answered with the characters there.
+    case baycom
+    case md2
+    case md5
+
+    var command: String {
+        switch self {
+        case .baycom: return "SYSOP"
+        case .md2: return "MD2"
+        case .md5: return "MD5"
+        }
+    }
+
+    /// The answer to the mailbox's challenge line (`DB0ABC>  3 1 4 5 2` or
+    /// `DB0ABC> [1234567890]`), or nil if the line is no challenge.
+    public func answer(to line: String, password: String) -> String? {
+        switch self {
+        case .baycom:
+            guard let positions = TerminalCore.challenge(line) else { return nil }
+            let chars = Array(password)
+            return String(positions.map { $0 >= 1 && $0 <= chars.count ? chars[$0 - 1] : "x" })
+        case .md2, .md5:
+            guard let digits = TerminalCore.mdChallenge(line) else { return nil }
+            let input = Array((digits + password).utf8)
+            return self == .md2 ? MD2.hex(input) : MD5.hex(input)
+        }
+    }
+}
+
 /// One thing to do at the mailbox's prompt.
 public enum TerminalRequest: Sendable, Hashable {
+    /// Asks for sysop rights (`SYSOP`, `MD2`, `MD5`) and answers the
+    /// challenge with the password. Whether the mailbox took it, it does
+    /// not say: check afterwards (``TerminalClient``).
+    case sysop(SysopMethod, password: String)
     /// A command; its output up to the next prompt. With `binary`, an
     /// AutoBIN part in the output is received (otherwise refused).
     case command(String, binary: Bool)
@@ -125,6 +161,8 @@ public struct TerminalCore: Sendable {
         case subject
         /// `send`: text sent, waiting for the confirmation and the prompt.
         case stored
+        /// `sysop`: waiting for the challenge line.
+        case challenge
     }
 
     private struct Job: Sendable {
@@ -138,6 +176,8 @@ public struct TerminalCore: Sendable {
         var file: ReceivedFile?
         /// Telnet: the LF after the header's CR is not data.
         var dropLineFeed = false
+        /// `sysop`: lines of the text before this index were looked at.
+        var scanned = 0
     }
 
     private enum Phase: Sendable {
@@ -221,6 +261,9 @@ public struct TerminalCore: Sendable {
             job.detector = AutoBINDetector(atLineStart: true)
             phase = .job(job)
             out.append(.send(Self.line(command)))
+        case let .sysop(method, _):
+            phase = .job(Job(request: request, step: .challenge, binary: false))
+            out.append(.send(Self.line(method.command)))
         case let .send(to, _, _, lifetime):
             phase = .job(Job(request: request, step: .subject, binary: false))
             var command = "SEND \(to)"
@@ -360,6 +403,21 @@ public struct TerminalCore: Sendable {
     private mutating func appendText(_ data: Data, now: Date, _ out: inout [Effect]) {
         text.append(contentsOf: data)
         if case .login = phase { scanLogin(&out) }
+        if case var .job(job) = phase, job.step == .challenge, case let .sysop(method, password) = job.request {
+            while let end = text[job.scanned...].firstIndex(where: { $0 == 0x0D || $0 == 0x0A }) {
+                let line = Self.string(text[job.scanned..<end])
+                job.scanned = end + 1
+                if let answer = method.answer(to: line, password: password) {
+                    job.step = .output
+                    // The challenge line is not part of the reply.
+                    text.removeSubrange(..<job.scanned)
+                    job.scanned = 0
+                    out.append(.send(Self.line(answer)))
+                    break
+                }
+            }
+            phase = .job(job)
+        }
         if let trailing = trailingLine(), trailing.text == "+?>" {
             // The page prompt: on to the end of this output.
             text.removeSubrange(trailing.start...)
@@ -510,7 +568,7 @@ public struct TerminalCore: Sendable {
                 }
                 payload.append(Self.line("NNNN"))
                 out.append(.send(payload))
-            case .stored, .output:
+            case .stored, .output, .challenge:
                 if job.step == .stored {
                     lines = Array(lines[min(job.replyStart, lines.count)...])
                 }
@@ -555,6 +613,13 @@ public struct TerminalCore: Sendable {
     static func looksLikeMenu(_ line: String) -> Bool {
         let words = line.split(separator: " ")
         return words.count >= 4 && words.allSatisfy { $0.allSatisfy { $0.isLetter } }
+    }
+
+    // `DB0ABC> [1234567890]`
+    private static let mdChallengePattern = Pattern(#"^\S+>\s+\[(\d{10})\]\s*$"#)
+
+    static func mdChallenge(_ line: String) -> String? {
+        mdChallengePattern.match(line).map { $0[1] }
     }
 
     // `DB0ABC>  3 1 4 5 2`
