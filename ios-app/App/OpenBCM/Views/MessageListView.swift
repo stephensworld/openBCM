@@ -9,6 +9,9 @@ struct MessageListView: View {
     let kind: ListKind
     @Binding var selection: MessageRef?
     @State private var search = ""
+    @State private var pendingErase: MessageSummary?
+    @State private var confirmEraseRead = false
+    @State private var eraseError: String?
 
     var body: some View {
         let items = filtered
@@ -22,6 +25,24 @@ struct MessageListView: View {
                 NavigationLink(value: item.ref) {
                     MessageRow(item: item, showBoard: showsBoard, unread: model.isUnread(item))
                 }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if model.canErase(item) {
+                        Button(role: .destructive) {
+                            pendingErase = item
+                        } label: {
+                            Label("Löschen", systemImage: "trash")
+                        }
+                    }
+                }
+                .contextMenu {
+                    if model.canErase(item) {
+                        Button(role: .destructive) {
+                            pendingErase = item
+                        } label: {
+                            Label("Löschen", systemImage: "trash")
+                        }
+                    }
+                }
             }
             if !items.isEmpty {
                 UpdatedFooter(date: model.updated(kind))
@@ -34,7 +55,37 @@ struct MessageListView: View {
         .searchable(text: $search, prompt: "Titel oder Rufzeichen")
         .refreshable { await model.load(kind, force: true) }
         .task(id: kind) { await model.load(kind) }
+        .confirmationDialog("Nachricht auf der Mailbox löschen?",
+                            isPresented: Binding(get: { pendingErase != nil }, set: { if !$0 { pendingErase = nil } }),
+                            titleVisibility: .visible, presenting: pendingErase) { item in
+            Button("Löschen", role: .destructive) {
+                Task { await erase(item) }
+            }
+        } message: { item in
+            Text("„\(item.subject)“ wird auf der Mailbox gelöscht.")
+        }
+        .confirmationDialog("Gelesene Nachrichten löschen?", isPresented: $confirmEraseRead, titleVisibility: .visible) {
+            Button("\(model.readMails.count) gelesene löschen", role: .destructive) {
+                Task { await eraseRead() }
+            }
+        } message: {
+            Text("Alle schon gelesenen Nachrichten in deinem Postfach werden auf der Mailbox gelöscht.")
+        }
+        .alert("Löschen fehlgeschlagen", isPresented: Binding(get: { eraseError != nil }, set: { if !$0 { eraseError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(eraseError ?? "")
+        }
         .toolbar {
+            if kind == .mailbox && !model.readMails.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .destructive) {
+                        confirmEraseRead = true
+                    } label: {
+                        Label("Gelesene löschen", systemImage: "trash")
+                    }
+                }
+            }
             if model.isLoading(kind) {
                 ToolbarItem(placement: .topBarTrailing) { ProgressView() }
             }
@@ -60,6 +111,24 @@ struct MessageListView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func erase(_ item: MessageSummary) async {
+        do {
+            _ = try await model.erase(item.ref)
+            if selection == item.ref { selection = nil }
+        } catch {
+            eraseError = AppModel.describe(error)
+        }
+    }
+
+    private func eraseRead() async {
+        do {
+            _ = try await model.eraseReadMails()
+            selection = nil
+        } catch {
+            eraseError = AppModel.describe(error)
         }
     }
 

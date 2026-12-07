@@ -451,6 +451,33 @@ final class AppModel {
         return message.ref.board == profile.callsign || message.from == profile.callsign
     }
 
+    /// May the user erase this list entry? Own mails and own bulletins.
+    func canErase(_ item: MessageSummary) -> Bool {
+        guard let profile = current, !profile.isGuest else { return false }
+        return item.ref.board == profile.callsign || item.from == profile.callsign
+    }
+
+    /// Mails of the personal mailbox already read, which may be erased.
+    var readMails: [MessageSummary] {
+        list(.mailbox).filter { !isUnread($0) && canErase($0) }
+    }
+
+    /// Erases every read mail of the personal mailbox; returns how many.
+    func eraseReadMails() async throws -> Int {
+        var count = 0
+        for item in readMails {
+            _ = try await erase(item.ref)
+            count += 1
+        }
+        return count
+    }
+
+    /// Is `name` a board of this mailbox (not a callsign)?
+    func isBoard(_ name: String) -> Bool {
+        let name = name.uppercased()
+        return content.boards.contains { $0.name == name || $0.boards.contains(name) }
+    }
+
     /// Erases a message on the mailbox; returns the mailbox's words.
     func erase(_ ref: MessageRef) async throws -> String {
         guard let profile = current else { throw BoxError.invalidAddress }

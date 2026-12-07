@@ -143,14 +143,20 @@ struct MessageView: View {
                 HStack(spacing: 6) {
                     Text("an")
                         .foregroundStyle(.secondary)
-                    Button {
-                        onOpen(.board(m.to.uppercased()))
-                    } label: {
+                    if let target = target(of: m) {
+                        Button {
+                            onOpen(target)
+                        } label: {
+                            BoardTag(name: m.to)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint(target == .mailbox ? "Öffnet dein Postfach" : "Öffnet die Rubrik \(m.to)")
+                    } else {
                         BoardTag(name: m.to)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Öffnet die Rubrik \(m.to)")
-                    if !m.at.isEmpty {
+                    if !m.at.isEmpty && !isDistributionArea(m) {
+                        Text("@\(m.at)").foregroundStyle(.secondary)
+                    } else if !m.at.isEmpty {
                         Button {
                             onOpen(.distribution(m.at.uppercased()))
                         } label: {
@@ -243,6 +249,13 @@ struct MessageView: View {
             } label: {
                 Label("Darstellung", systemImage: "textformat.size")
             }
+            if let message, model.canErase(message) {
+                Button(role: .destructive) {
+                    confirmErase = true
+                } label: {
+                    Label("Löschen", systemImage: "trash")
+                }
+            }
             if let message {
                 ShareLink(item: shareText(message), subject: Text(message.subject)) {
                     Label("Teilen", systemImage: "square.and.arrow.up")
@@ -282,6 +295,20 @@ struct MessageView: View {
                 }
             }
         }
+    }
+
+    /// Where a tap on the recipient leads: the board of a bulletin, the
+    /// own mailbox for own mail, nothing for mail to someone else.
+    private func target(of m: Message) -> ListKind? {
+        let to = m.to.uppercased()
+        if to == model.current?.callsign.uppercased() { return .mailbox }
+        return model.isBoard(to) ? .board(to) : nil
+    }
+
+    /// `@FFL` of a bulletin is a distribution area; `@DB0FFL.#BAY.DEU` of
+    /// personal mail is the recipient's home mailbox.
+    private func isDistributionArea(_ m: Message) -> Bool {
+        model.isBoard(m.to) && (try? BoxClient.checkedName(m.at)) != nil
     }
 
     private func shareText(_ m: Message) -> String {

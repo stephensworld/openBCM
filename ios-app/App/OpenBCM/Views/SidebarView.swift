@@ -10,27 +10,31 @@ struct SidebarView: View {
     @State private var showingSettings = false
     @State private var composing: Draft?
     @State private var boardFilter = ""
+    /// The long list of all boards starts folded; favorites stay on top.
+    @AppStorage("boardsExpanded") private var boardsExpanded = false
 
     private var isGuest: Bool { model.current?.isGuest ?? true }
 
     var body: some View {
         List(selection: $selection) {
             Section {
-                NavigationLink(value: ListKind.new) {
-                    Label("Neu", systemImage: "sparkles")
-                }
                 if !isGuest {
                     NavigationLink(value: ListKind.mailbox) {
-                        Label("Postfach", systemImage: "tray.full")
+                        Label("Mein Postfach", systemImage: "tray.full")
                     }
                     .badge(model.unreadCount)
+                }
+                NavigationLink(value: ListKind.new) {
+                    Label("Neue Bulletins", systemImage: "sparkles")
+                }
+                if !isGuest {
                     NavigationLink(value: ListKind.outbox) {
                         Label("Postausgang", systemImage: "paperplane")
                     }
                     .badge(model.outboxCount)
                 }
                 NavigationLink(value: ListKind.search) {
-                    Label("Suchen", systemImage: "magnifyingglass")
+                    Label("Nachrichten suchen", systemImage: "magnifyingglass")
                 }
             } footer: {
                 if isGuest {
@@ -51,9 +55,18 @@ struct SidebarView: View {
                 } header: {
                     Text("Favoriten")
                 }
+            } else if filter.isEmpty && !model.content.boards.isEmpty {
+                Section {
+                    Text("Öffne eine Rubrik und tippe oben auf den Stern, dann steht sie hier.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    Text("Favoriten")
+                }
             }
 
-            Section {
+            Section(isExpanded: Binding(get: { boardsExpanded || !filter.isEmpty },
+                                        set: { boardsExpanded = $0 })) {
                 if model.content.boards.isEmpty {
                     boardsPlaceholder
                 } else if !filter.isEmpty {
@@ -81,11 +94,7 @@ struct SidebarView: View {
                     }
                 }
             } header: {
-                Text("Rubriken")
-            } footer: {
-                if !model.content.boards.isEmpty && filter.isEmpty {
-                    Text("Rubrik lange drücken, um sie zu den Favoriten zu legen oder offline verfügbar zu machen.")
-                }
+                Text("Alle Rubriken")
             }
 
             Section {

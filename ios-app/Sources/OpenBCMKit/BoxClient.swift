@@ -294,7 +294,7 @@ public struct BoxClient: Sendable {
     }
 
     /// Board names and callsigns: letters, digits and `-`, as the mailbox allows.
-    static func checkedName(_ name: String) throws -> String {
+    public static func checkedName(_ name: String) throws -> String {
         let trimmed = name.trimmingCharacters(in: .whitespaces).uppercased()
         let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         guard !trimmed.isEmpty, trimmed.count <= 12, trimmed.allSatisfy({ allowed.contains($0) }) else {
