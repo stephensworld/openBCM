@@ -12,6 +12,7 @@ struct MessageListView: View {
     @State private var pendingErase: MessageSummary?
     @State private var confirmEraseRead = false
     @State private var eraseError: String?
+    @State private var composing: Draft?
 
     var body: some View {
         let items = filtered
@@ -76,7 +77,19 @@ struct MessageListView: View {
         } message: {
             Text(eraseError ?? "")
         }
+        .sheet(item: $composing) { draft in
+            ComposeView(draft: draft)
+        }
         .toolbar {
+            if let recipient = composeRecipient {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        composing = model.newDraft(OutgoingMessage(to: recipient, subject: "", text: ""))
+                    } label: {
+                        Label("Neue Nachricht", systemImage: "square.and.pencil")
+                    }
+                }
+            }
             if kind == .mailbox && !model.readMails.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .destructive) {
@@ -129,6 +142,17 @@ struct MessageListView: View {
             selection = nil
         } catch {
             eraseError = AppModel.describe(error)
+        }
+    }
+
+    /// Writing is offered in the own mailbox (empty recipient) and in a
+    /// board (to that board); not for guests.
+    private var composeRecipient: String? {
+        guard model.current?.isGuest == false else { return nil }
+        switch kind {
+        case .mailbox: return ""
+        case .board(let name): return name
+        default: return nil
         }
     }
 
