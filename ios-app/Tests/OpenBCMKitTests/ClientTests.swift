@@ -250,4 +250,13 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(BoxClient.formEncode([("text", "Grüße über DB0FFL")]), "text=Gr%FC%DFe+%FCber+DB0FFL")
         XCTAssertEqual(TextDecoding.latin1("5 € – „gut“ … č"), Array("5 EUR - \"gut\" ... c".utf8))
     }
+
+    func testDecodeLinesPerCharset() {
+        // CP437 from a DOS terminal, ISO 8859-1, Windows-1252 quotes and dash, UTF-8.
+        let data = Data([0x47,0x72,0x81,0xE1,0x65,0x20,0x81,0x62,0x65,0x72,0x0D,0x0A]
+            + [0x47,0x72,0xFC,0xDF,0x65,0x0D,0x0A]
+            + [0x84,0x67,0x75,0x74,0x94,0x20,0x96,0x20,0x6A,0x61,0x0D,0x0A]
+            + Array("Grüße".utf8))
+        XCTAssertEqual(TextDecoding.decodeLines(data), "Grüße über\r\nGrüße\r\n„gut” – ja\r\nGrüße")
+    }
 }

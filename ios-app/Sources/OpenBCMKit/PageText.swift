@@ -249,13 +249,27 @@ public enum TextDecoding {
     }
 
     /// German letters of CP437 (ä ö ü Ä Ö Ü ß) outnumber those of ISO 8859-1.
+    /// A byte counts only next to an ASCII letter, as letters in words are;
+    /// 0x84 and 0x94 (also „ and ” in Windows-1252) only between two letters.
     static func looksLikeCP437(_ line: Data) -> Bool {
         if String(data: line, encoding: .utf8) != nil { return false }
-        let dos: Set<UInt8> = [0x84, 0x94, 0x81, 0x8E, 0x99, 0x9A, 0xE1]
-        let latin: Set<UInt8> = [0xE4, 0xF6, 0xFC, 0xC4, 0xD6, 0xDC, 0xDF]
-        let d = line.filter { dos.contains($0) }.count
-        let l = line.filter { latin.contains($0) }.count
-        return d > l
+        let bytes = [UInt8](line)
+        func letter(_ i: Int) -> Bool {
+            guard bytes.indices.contains(i) else { return false }
+            let b = bytes[i] | 0x20
+            return b >= 0x61 && b <= 0x7A
+        }
+        var dos = 0, latin = 0
+        for (i, b) in bytes.enumerated() where b >= 0x80 {
+            let before = letter(i - 1), after = letter(i + 1)
+            switch b {
+            case 0x84, 0x94: if before && after { dos += 1 }
+            case 0x81, 0x8E, 0x99, 0x9A, 0xE1: if before || after { dos += 1 }
+            case 0xE4, 0xF6, 0xFC, 0xC4, 0xD6, 0xDC, 0xDF: if before || after { latin += 1 }
+            default: break
+            }
+        }
+        return dos > latin
     }
 
     static func decodeCP437(_ data: Data) -> String {
@@ -270,18 +284,21 @@ public enum TextDecoding {
     private static let cp437High: [Unicode.Scalar] = Array(
         "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{00A0}".unicodeScalars)
 
-    /// Decodes each line on its own: mixed messages (an ISO 8859-1 header
+    /// Decodes each line on its own (UTF-8, CP437 or Windows-1252): mixed messages (an ISO 8859-1 header
     /// with a UTF-8 text) are common after forwarding.
     public static func decodeLines(_ data: Data) -> String {
         if let s = String(data: data, encoding: .utf8) { return s }
         var out = ""
         var start = data.startIndex
         // CR as well: over AX.25 lines end with CR alone.
+        // Messages written in DOS terminals arrive as CP437: the mailbox
+        // passes them on unconverted, over the web too.
+        func line(_ d: Data) -> String { looksLikeCP437(d) ? decodeCP437(d) : decode(d) }
         for i in data.indices where data[i] == 0x0A || data[i] == 0x0D {
-            out += decode(Data(data[start...i]))
+            out += line(Data(data[start...i]))
             start = data.index(after: i)
         }
-        if start < data.endIndex { out += decode(Data(data[start...])) }
+        if start < data.endIndex { out += line(Data(data[start...])) }
         return out
     }
 }
