@@ -250,6 +250,12 @@ public struct BoxClient: Sendable {
     /// one request; throws ``SysopError``.
     public func sysopCommand(_ command: String, method: SysopMethod, password: String) async throws -> (text: String, way: SysopWay) {
         guard command.count <= Self.maxCommandLength else { throw BoxError.invalidName(command) }
+        // Without a password: only what the mailbox's asysop.bcm gives.
+        if password.isEmpty {
+            let ps = try await run("PS").text
+            guard TerminalClient.isSysop(in: ps, callsign: account.callsign) else { throw SysopError.rejected }
+            return (try await run(command).text, .always)
+        }
         // The password check comes first wherever the mailbox offers it, so
         // a wrong password is refused even if asysop.bcm would let one in.
         let reply = try await run(method.command).text

@@ -228,4 +228,21 @@ final class ClientTests: XCTestCase {
             XCTAssertEqual(error, .rejected)
         }
     }
+
+    func testWebSysopWithoutPassword() async throws {
+        // No password: only asysop.bcm, never a challenge.
+        let fake = try sysopFake(["sysop-ps-sysop", "sysop-ps-sysop"])
+        let way = try await BoxClient(account: account, transport: fake).verifySysop(method: .md5, password: "")
+        XCTAssertEqual(way, .always)
+        XCTAssertEqual(fake.requests.map { $0.url?.query ?? "" }, ["cmd=PS", "cmd=PS"])
+
+        let user = try sysopFake(["sysop-ps-user"])
+        do {
+            _ = try await BoxClient(account: account, transport: user).sysopCommand("MKBOARD / X", method: .md5, password: "")
+            XCTFail("expected rejected")
+        } catch let error as BoxClient.SysopError {
+            XCTAssertEqual(error, .rejected)
+        }
+        XCTAssertEqual(user.requests.count, 1)
+    }
 }

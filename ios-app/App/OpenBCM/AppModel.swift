@@ -444,9 +444,22 @@ final class AppModel {
         }
     }
 
-    /// Checks a stored sysop password quietly, e.g. at start.
+    /// Checks quietly, e.g. at start, whether the mailbox gives sysop
+    /// rights: with the stored password, or without one through its
+    /// asysop.bcm (web profiles only).
     func verifyStoredSysop() async {
-        guard hasSysopPassword, !isSysopVerified else { return }
+        guard let profile = current, !profile.isGuest, !isSysopVerified else { return }
+        guard hasSysopPassword || !profile.isTerminal else { return }
+        if !hasSysopPassword {
+            guard let web = client(for: profile) as? BoxClient,
+                  let text = try? await web.command("PS"),
+                  TerminalClient.isSysop(in: text, callsign: profile.callsign),
+                  currentID == profile.id
+            else { return }
+            sysopByAsysop.insert(profile.id)
+            sysopVerified.insert(profile.id)
+            return
+        }
         try? await verifySysop()
     }
 
