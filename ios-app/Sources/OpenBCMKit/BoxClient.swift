@@ -126,6 +126,10 @@ public struct BoxClient: Sendable {
         Parsers.boards(try await run("DIR BOARDS"))
     }
 
+    public func boardStats() async throws -> [String: BoardStat] {
+        Parsers.boardStats(try await run("DIR BOARDS *"))
+    }
+
     /// The newest bulletins of all boards (`CHECK`), newest first.
     public func check() async throws -> [MessageSummary] {
         Parsers.check(try await run("CHECK"))

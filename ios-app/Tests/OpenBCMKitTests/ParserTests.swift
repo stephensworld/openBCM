@@ -46,6 +46,16 @@ final class ParserTests: XCTestCase {
         ])
     }
 
+    func testBoardStats() throws {
+        let stats = Parsers.boardStats(try fixture("db0ffl-boards-star"))
+        XCTAssertEqual(stats.count, 7)
+        XCTAssertEqual(stats["NEWS"], BoardStat(count: 3191, age: "10h"))
+        XCTAssertEqual(stats["AUSSIE"], BoardStat(count: 0, age: ""))
+        XCTAssertEqual(stats["DISTRIKT"], BoardStat(count: 1520, age: "59h"))
+        XCTAssertEqual(stats["FFL"], BoardStat(count: 1, age: "14h"))
+        XCTAssertEqual(stats["WXCAM"], BoardStat(count: 1, age: "31m"))
+    }
+
     func testCheck() throws {
         for name in ["en-check", "de-check"] {
             let list = Parsers.check(try fixture(name))

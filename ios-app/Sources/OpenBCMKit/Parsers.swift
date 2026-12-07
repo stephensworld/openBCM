@@ -78,6 +78,23 @@ public enum Parsers {
         return groups
     }
 
+    // MARK: Board statistics (`DIR BOARDS *`)
+
+    // `VEREINE/FFL        999-999     1  14h`; empty boards end after the lifetime.
+    private static let statLine = Pattern(
+        #"^([A-Z0-9_/-]+)\s+\d+-\s*\d+(?:\s+(\d+)\s+(\d+[mhdy]))?\s*$"#)
+
+    /// Message count and age of the newest message per board name.
+    public static func boardStats(_ page: PageText) -> [String: BoardStat] {
+        var stats: [String: BoardStat] = [:]
+        for line in page.lines {
+            guard let m = statLine.match(line.text) else { continue }
+            let name = m[1].split(separator: "/").last.map(String.init) ?? m[1]
+            stats[name] = BoardStat(count: Int(m[2]) ?? 0, age: m[3])
+        }
+        return stats
+    }
+
     // MARK: Check (`CHECK`)
 
     // `     1 DL1XYZ > AMSAT.........2 05.12.26 WW        10  60 SO-50 Bahn`

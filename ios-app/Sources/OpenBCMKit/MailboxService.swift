@@ -14,6 +14,8 @@ public protocol MailboxService: Sendable {
     @discardableResult
     func verifyReading() async throws -> Int
     func boards() async throws -> [BoardGroup]
+    /// Message count per board (`DIR BOARDS *`).
+    func boardStats() async throws -> [String: BoardStat]
     /// The newest bulletins of all boards, newest first.
     func check() async throws -> [MessageSummary]
     /// The newest bulletins sent to a distribution area (`@FFL`), newest first.
@@ -46,6 +48,7 @@ public struct UnavailableMailbox: MailboxService {
     public func verifyLogin() async throws -> Int { throw error }
     public func verifyReading() async throws -> Int { throw error }
     public func boards() async throws -> [BoardGroup] { throw error }
+    public func boardStats() async throws -> [String: BoardStat] { throw error }
     public func check() async throws -> [MessageSummary] { throw error }
     public func check(at area: String) async throws -> [MessageSummary] { throw error }
     public func list(board: String, newest count: Int) async throws -> [MessageSummary] { throw error }

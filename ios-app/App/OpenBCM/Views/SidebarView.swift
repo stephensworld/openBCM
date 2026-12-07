@@ -165,6 +165,12 @@ struct SidebarView: View {
             HStack {
                 Label(name, systemImage: systemImage)
                 Spacer()
+                if let stat = model.content.boardStats[name], stat.count > 0 {
+                    Text(stat.age.isEmpty ? "\(stat.count)" : "\(stat.count) · \(stat.age)")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("\(stat.count) Nachrichten, neueste vor \(stat.age)")
+                }
                 if model.isOffline(name) {
                     Image(systemName: "arrow.down.circle.fill")
                         .foregroundStyle(Color.accentColor)

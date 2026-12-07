@@ -98,6 +98,8 @@ struct BoxContent: Codable {
     var updated: [String: Date] = [:]
     var boards: [BoardGroup] = []
     var boardsUpdated: Date?
+    /// Message count per board (`DIR BOARDS *`), loaded with the boards.
+    var boardStats: [String: BoardStat] = [:]
     var messages: [String: Message] = [:]
     /// Boards loaded for offline reading, with all their messages.
     var offlineBoards: [String] = []
@@ -117,6 +119,7 @@ struct BoxContent: Codable {
         updated = try c.decodeIfPresent([String: Date].self, forKey: .updated) ?? [:]
         boards = try c.decodeIfPresent([BoardGroup].self, forKey: .boards) ?? []
         boardsUpdated = try c.decodeIfPresent(Date.self, forKey: .boardsUpdated)
+        boardStats = try c.decodeIfPresent([String: BoardStat].self, forKey: .boardStats) ?? [:]
         messages = try c.decodeIfPresent([String: Message].self, forKey: .messages) ?? [:]
         offlineBoards = try c.decodeIfPresent([String].self, forKey: .offlineBoards) ?? []
         favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? []
@@ -394,12 +397,19 @@ final class AppModel {
         loading.insert(Keys.boards)
         defer { loading.remove(Keys.boards) }
         do {
-            let groups = try await client(for: profile).boards()
+            let box = client(for: profile)
+            let groups = try await box.boards()
             guard currentID == profile.id else { return }
             content.boards = groups
             content.boardsUpdated = Date()
             errors[Keys.boards] = nil
             persist()
+            // Counts are a nice extra: a mailbox that does not answer
+            // `DIR BOARDS *` still shows its boards.
+            if let stats = try? await box.boardStats(), !stats.isEmpty, currentID == profile.id {
+                content.boardStats = stats
+                persist()
+            }
         } catch {
             guard currentID == profile.id else { return }
             errors[Keys.boards] = Self.describe(error)

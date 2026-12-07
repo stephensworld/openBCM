@@ -132,6 +132,10 @@ public final class TerminalClient: MailboxService {
         Parsers.boards(try await run("DIR BOARDS"))
     }
 
+    public func boardStats() async throws -> [String: BoardStat] {
+        Parsers.boardStats(try await run("DIR BOARDS *"))
+    }
+
     public func check() async throws -> [MessageSummary] {
         // A plain CHECK lists everything since the last one, which can be
         // hundreds of lines, and moves the user's CHECK mark.

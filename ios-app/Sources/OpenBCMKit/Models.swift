@@ -77,6 +77,19 @@ public struct BoardGroup: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
+/// How many messages a board holds and how old the newest is, as
+/// `DIR BOARDS *` lists them (`DISTRIKT  999-999  1520  59h`).
+public struct BoardStat: Hashable, Codable, Sendable {
+    public var count: Int
+    /// Age of the newest message as the mailbox says it: `31m`, `59h`, `8d`, `2y`.
+    public var age: String
+
+    public init(count: Int, age: String) {
+        self.count = count
+        self.age = age
+    }
+}
+
 /// A message as read from the mailbox.
 public struct Message: Hashable, Codable, Sendable {
     public var ref: MessageRef
