@@ -802,7 +802,9 @@ int mailbef (char *befline, int echo)
 #endif
          ))
   {
+#ifdef _GUEST
     if (strcmp(b->logincall, m.guestcall))
+#endif
     {
       http_sysopchallenge(cmd == sysop ? 0 :
 #ifdef FEATURE_MDPW
