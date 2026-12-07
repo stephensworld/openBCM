@@ -458,6 +458,16 @@ final class AppModel {
         return (text, false)
     }
 
+    /// The AXUDP link sysop commands go over: the profile's own, or for a
+    /// web profile the AXUDP profile of the same mailbox.
+    private func sysopClient(for profile: BoxProfile) throws -> TerminalClient {
+        guard let link = sysopLink(for: profile) else {
+            throw BoxError.unexpected("Für Sysop-Aufgaben fehlt ein AXUDP-Profil dieser Mailbox.")
+        }
+        guard let client = client(for: link) as? TerminalClient else { throw BoxError.invalidAddress }
+        return client
+    }
+
     /// Checks the sysop password at the mailbox.
     func verifySysop() async throws {
         guard let profile = current else { throw BoxError.invalidAddress }
