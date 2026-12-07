@@ -190,6 +190,7 @@ struct MessageListView: View {
         case .distribution(let area): return "@" + area
         case .outbox: return "Postausgang"
         case .search: return "Suchen"
+        case .system(let page): return page.title
         }
     }
 

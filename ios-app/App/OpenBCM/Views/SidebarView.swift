@@ -12,6 +12,7 @@ struct SidebarView: View {
     @State private var boardFilter = ""
     /// The list of all boards, open by default; can be folded.
     @AppStorage("boardsOpen") private var boardsExpanded = true
+    @AppStorage("systemOpen") private var systemExpanded = false
 
     private var isGuest: Bool { model.current?.isGuest ?? true }
 
@@ -100,6 +101,16 @@ struct SidebarView: View {
                 }
             } header: {
                 Text("Bulletins nach Rubrik (d b)")
+            }
+
+            Section(isExpanded: $systemExpanded) {
+                ForEach(SystemPage.allCases) { page in
+                    NavigationLink(value: ListKind.system(page)) {
+                        Label(page.title, systemImage: page.symbol)
+                    }
+                }
+            } header: {
+                Text("System")
             }
 
             Section {

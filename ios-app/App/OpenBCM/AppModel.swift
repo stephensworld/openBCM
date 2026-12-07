@@ -79,6 +79,8 @@ enum ListKind: Hashable, Codable {
     case distribution(String)
     case outbox
     case search
+    /// A system page shown as the mailbox's text (`log`, `ps`, `v`, ...).
+    case system(SystemPage)
 
     var cacheKey: String {
         switch self {
@@ -88,6 +90,47 @@ enum ListKind: Hashable, Codable {
         case .distribution(let area): return "at:" + area
         case .outbox: return "outbox"
         case .search: return "search"
+        case .system(let page): return "sys:" + page.rawValue
+        }
+    }
+}
+
+/// The pages under "System" of the web interface, as mailbox commands.
+enum SystemPage: String, CaseIterable, Codable, Hashable, Identifiable {
+    case logins = "log"
+    case syslog = "slog"
+    case forward = "st f"
+    case stuck = "d -n u m"
+    case unknownBoxes = "p -sfn"
+    case processes = "ps"
+    case usersOnline = "u"
+    case version = "v"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .logins: return "Letzte Logins"
+        case .syslog: return "Systemlog"
+        case .forward: return "Forward-Status"
+        case .stuck: return "Hängende Nachrichten"
+        case .unknownBoxes: return "Unbekannte Boxen"
+        case .processes: return "Prozesse"
+        case .usersOnline: return "Benutzer online"
+        case .version: return "Version"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .logins: return "person.badge.clock"
+        case .syslog: return "doc.text.magnifyingglass"
+        case .forward: return "arrow.left.arrow.right"
+        case .stuck: return "tray.and.arrow.up"
+        case .unknownBoxes: return "questionmark.app"
+        case .processes: return "cpu"
+        case .usersOnline: return "person.2"
+        case .version: return "info.circle"
         }
     }
 }
@@ -360,6 +403,12 @@ final class AppModel {
         persist()
     }
 
+    /// Runs a system page's command and returns the mailbox's text.
+    func systemText(_ page: SystemPage) async throws -> String {
+        guard let profile = current else { throw BoxError.invalidAddress }
+        return try await client(for: profile).command(page.rawValue)
+    }
+
     /// May the user try to erase this message on the mailbox? Logged-in
     /// users; whether the mailbox allows it (own message or sysop) it says.
     var mayTryErase: Bool { current?.isGuest == false }
@@ -381,7 +430,7 @@ final class AppModel {
     func load(_ kind: ListKind, force: Bool = false) async {
         guard let profile = current else { return }
         switch kind {
-        case .outbox, .search: return
+        case .outbox, .search, .system: return
         case .mailbox where profile.isGuest: return
         default: await loadList(kind, profile: profile, force: force)
         }
@@ -401,7 +450,7 @@ final class AppModel {
             case .mailbox: items = try await box.mailbox().reversed()
             case .board(let name): items = try await box.list(board: name, newest: 100).reversed()
             case .distribution(let area): items = try await box.check(at: area)
-            case .outbox, .search: return
+            case .outbox, .search, .system: return
             }
             guard currentID == profile.id else { return }
             content.lists[key] = items

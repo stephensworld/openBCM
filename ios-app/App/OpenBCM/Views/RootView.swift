@@ -53,6 +53,9 @@ struct MainView: View {
                 OutboxView()
             case .search?:
                 SearchView(selection: $message)
+            case .system(let page)?:
+                SystemTextView(page: page)
+                    .id(page)
             case let list?:
                 MessageListView(kind: list, selection: $message)
             case nil:
