@@ -1022,7 +1022,7 @@ static void http_put_bin_href (char *fname, long length, char *parts)
   //size in kBytes, 0kBytes does not look nice, 1k looks better
   if (stristr(fname, ".jpg") || stristr(fname, ".gif"))
     html_putf("<IMG SRC=\"/bread/%s?read=%s+%u\" "
-              "ALT=\"%s (%ld kBytes)\">",
+              "STYLE=\"max-width:100%%;height:auto\" ALT=\"%s (%ld kBytes)\">",
               fname, b->boardname, b->replynum, fname, showlength);
   else if (*parts)
     html_putf("7plus file: <A HREF=\"/bread/%s?read=%s+%u\">%s</A> "
