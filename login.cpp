@@ -195,16 +195,13 @@ static void near logbuch (void)
       {
         if (*b->peerip)
         {
-          if (! m.callformat)
-          {
-            if (flag == 'H') fprintf(logf, "  via HTTP");
-            if (flag == 'T') fprintf(logf, "  via TELNET");
-            if (flag == 'E') fprintf(logf, "  via SMTP");
-            if (flag == 'N') fprintf(logf, "  via NNTP");
-            if (flag == 'P') fprintf(logf, "  via POP3");
-          }
-          else
-            fprintf(logf, "  %s", b->peerip);
+          // keine IP-Adresse ins Log, das Log ist fuer alle lesbar (Datenschutz)
+          if (flag == 'H') fprintf(logf, "  via HTTP");
+          else if (flag == 'T') fprintf(logf, "  via TELNET");
+          else if (flag == 'E') fprintf(logf, "  via SMTP");
+          else if (flag == 'N') fprintf(logf, "  via NNTP");
+          else if (flag == 'P') fprintf(logf, "  via POP3");
+          else fprintf(logf, "  via %s", b->uplink);
         }
         else
           fprintf(logf, "  via %s", b->uplink);

@@ -1704,12 +1704,13 @@ unsigned int listusers (unsigned int putit)
               else putf(" > (n/a)    ");
             }
             if (*bb->uplink) putf("  via %s", bb->uplink);
-            if (! strcmp(bb->uplink, "TELNET")
+            // IP-Adresse nur fuer Sysops anzeigen (Datenschutz)
+            if (b->sysop && (! strcmp(bb->uplink, "TELNET")
                 || ! strcmp(bb->uplink, "HTTP")
                 || ! strcmp(bb->uplink, "SMTP")
                 || ! strcmp(bb->uplink, "POP3")
                 || ! strcmp(bb->uplink, "FTP")
-                || ! strcmp(bb->uplink, "NNTP"))
+                || ! strcmp(bb->uplink, "NNTP")))
               putf(" [%s]", bb->peerip);
             putv(LF);
           }
