@@ -126,7 +126,26 @@ int pwauswert (char *pw)
   genPWstring(pw, request, result);
   putf("%s> %s\n", m.boxname, request);
   getline(b->line, BUFLEN - 1, 1); // accept up to 20 result sequences
-  return !! strstr(b->line, result);
+  if (strstr(b->line, result)) return 1;
+  // Fehlersuche: abgefragte Stellen, Laenge der Antwort und (nur bei genau
+  // 5 Zeichen) welche Stellen nicht passen - niemals Zeichen des Passworts
+  {
+    char miss[40];
+    unsigned int i, len = strlen(b->line);
+    *miss = 0;
+    if (len == 5)
+    {
+      int pos[5] = { 0, 0, 0, 0, 0 };
+      sscanf(request, "%d %d %d %d %d", pos, pos + 1, pos + 2, pos + 3, pos + 4);
+      for (i = 0; i < 5; i++)
+        if (b->line[i] != result[i])
+          sprintf(miss + strlen(miss), " %d", pos[i]);
+    }
+    trace(report, "pwauswert", "%s pwlen %d asked%s answer len %u wrong:%s",
+                  b->logincall, (int) strlen(pw), request, len,
+                  len == 5 ? miss : " ?");
+  }
+  return 0;
 }
 
 /*---------------------------------------------------------------------------*/
