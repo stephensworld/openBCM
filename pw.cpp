@@ -126,42 +126,7 @@ int pwauswert (char *pw)
   genPWstring(pw, request, result);
   putf("%s> %s\n", m.boxname, request);
   getline(b->line, BUFLEN - 1, 1); // accept up to 20 result sequences
-  // Fehlersuche: abgefragte Stellen, Laenge der Antwort und welche Stellen
-  // nicht passen - niemals Zeichen des Passworts
-  {
-    char miss[40];
-    char *hit = strstr(b->line, result);
-    unsigned int i, o, len = strlen(b->line);
-    int pos[5] = { 0, 0, 0, 0, 0 };
-    int best = 0, bestoff = 0;
-
-    sscanf(request, "%d %d %d %d %d", pos, pos + 1, pos + 2, pos + 3, pos + 4);
-    if (hit)
-    {
-      trace(report, "pwauswert", "%s ok pwlen %d asked %s answer len %u at %d",
-                    b->logincall, (int) strlen(pw), request, len,
-                    (int) (hit - b->line));
-      return 1;
-    }
-    // beste Teiluebereinstimmung suchen (Antwort darf in Fuelltext stehen)
-    for (o = 0; o + 5 <= len; o++)
-    {
-      int n = 0;
-      for (i = 0; i < 5; i++)
-        if (b->line[o + i] == result[i]) n++;
-      if (n > best) { best = n; bestoff = o; }
-    }
-    *miss = 0;
-    if (best >= 3)
-      for (i = 0; i < 5; i++)
-        if (b->line[bestoff + i] != result[i])
-          sprintf(miss + strlen(miss), " %d", pos[i]);
-    trace(report, "pwauswert",
-          "%s FAIL pwlen %d asked %s answer len %u best %d/5 at %d wrong:%s",
-          b->logincall, (int) strlen(pw), request, len, best, bestoff,
-          best >= 3 ? miss : " ?");
-  }
-  return 0;
+  return !! strstr(b->line, result);
 }
 
 /*---------------------------------------------------------------------------*/
