@@ -264,11 +264,40 @@ extension OutgoingMessage {
     }
 
     /// A personal mail (to a callsign) rather than a bulletin (to a board).
-    /// Callsigns contain a digit after at most three leading characters.
+    /// Amateur callsigns: prefix (1-2 letters, or digit+letter, or
+    /// letter+digit), one digit, 1-4 letters, as DL4STE, 2E0ABC, 9A1AA.
+    /// CB callsigns: three letters, three digits, as DHH841. Boards such
+    /// as 70CM, 10GHZ or AX25 do not match.
     public var isPersonal: Bool {
-        let target = to.split(separator: "@").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        guard target.count >= 3, target.count <= 9 else { return false }
-        let chars = Array(target)
-        return chars.prefix(3).contains(where: \.isNumber) && chars.last?.isLetter == true
+        let target = (to.split(separator: "@").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? "").uppercased()
+        return Self.isCallsign(target)
+    }
+
+    public static func isCallsign(_ text: String) -> Bool {
+        var call = Substring(text)
+        if let dash = call.firstIndex(of: "-") {
+            let ssid = call[call.index(after: dash)...]
+            guard !ssid.isEmpty, ssid.count <= 2, ssid.allSatisfy(\.isNumber) else { return false }
+            call = call[..<dash]
+        }
+        let c = Array(call)
+        guard c.count >= 3, c.count <= 8, c.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return false }
+        // CB: ABC123
+        if c.count == 6, c[0...2].allSatisfy(\.isLetter), c[3...5].allSatisfy(\.isNumber) { return true }
+        // Amateur radio: prefix, digit, suffix of letters.
+        for prefixLength in [1, 2] where c.count > prefixLength + 1 {
+            let prefix = c[0..<prefixLength]
+            let prefixOK: Bool
+            if prefixLength == 1 {
+                prefixOK = prefix[0].isLetter
+            } else {
+                prefixOK = (prefix[0].isLetter || prefix[0].isNumber) && prefix[1].isLetter
+                    || prefix[0].isLetter && prefix[1].isNumber
+            }
+            guard prefixOK, c[prefixLength].isNumber else { continue }
+            let suffix = c[(prefixLength + 1)...]
+            if (1...4).contains(suffix.count), suffix.allSatisfy(\.isLetter) { return true }
+        }
+        return false
     }
 }

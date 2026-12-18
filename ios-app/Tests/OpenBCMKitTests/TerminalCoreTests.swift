@@ -312,6 +312,23 @@ final class TerminalCoreTests: XCTestCase {
                        "No, board not wanted")
     }
 
+    func testSendRefusedAtOwnPromptSendsNoText() throws {
+        // A mailbox with a prompt of its own (not ending in the suffix).
+        var d = CoreDriver()
+        d.up()
+        d.feed(Data("\rOpenBCM\rDB0TST (12:01)>".utf8))
+        d.wait(10)
+        guard case .ready = d.takeResults().first else { return XCTFail("not ready") }
+        _ = d.takeSent()
+        d.start(.send(to: "XX", subject: "x", text: "e 1", lifetime: nil))
+        _ = d.takeSent()
+        d.feed(Data("\rInvalid address\rDB0TST (12:02)>".utf8))
+        d.wait(10)
+        XCTAssertEqual(d.takeSent(), "", "no subject, no text at the prompt")
+        guard case let .finished(reply) = d.takeResults().last else { return XCTFail("no reply") }
+        XCTAssertTrue(reply.sendRefused)
+    }
+
     func testLinkLostWhileSendingIsUnclear() throws {
         var d = CoreDriver()
         try d.login(ax25: true)

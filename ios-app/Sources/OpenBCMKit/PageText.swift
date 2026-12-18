@@ -182,7 +182,8 @@ public enum TextDecoding {
     /// usual (`€` → `EUR`, typographic quotes and dashes), else `?`.
     public static func latin1(_ text: String) -> [UInt8] {
         var bytes: [UInt8] = []
-        for scalar in text.unicodeScalars {
+        // "a" + combining diaeresis (pasted text) → "ä".
+        for scalar in text.precomposedStringWithCanonicalMapping.unicodeScalars {
             if scalar.value < 0x100 {
                 bytes.append(UInt8(scalar.value))
                 continue
@@ -195,7 +196,7 @@ public enum TextDecoding {
             case "\u{2013}", "\u{2014}", "\u{2212}": ascii = "-"
             case "\u{2026}": ascii = "..."
             case "\u{2022}": ascii = "*"
-            case "\u{00A0}", "\u{202F}", "\u{2009}": ascii = " "
+            case "\u{202F}", "\u{2009}": ascii = " "
             default:
                 // Letters with marks that ISO 8859-1 lacks: without the mark.
                 let base = String(scalar).folding(options: .diacriticInsensitive, locale: nil)
@@ -248,9 +249,11 @@ public enum TextDecoding {
         return out
     }
 
-    /// German letters of CP437 (ä ö ü Ä Ö Ü ß) outnumber those of ISO 8859-1.
-    /// A byte counts only next to an ASCII letter, as letters in words are;
-    /// 0x84 and 0x94 (also „ and ” in Windows-1252) only between two letters.
+    /// German letters of CP437 (ä ö ü Ä Ö Ü ß) outnumber letters of
+    /// ISO 8859-1. A byte counts only next to an ASCII letter, as letters in
+    /// words are; 0x84 and 0x94 (also „ and ” in Windows-1252) only between
+    /// two letters; 0xE1 (ß, but á in ISO 8859-1) only along with another
+    /// CP437 umlaut. Every ISO 8859-1 letter (0xC0...0xFF) counts against.
     static func looksLikeCP437(_ line: Data) -> Bool {
         if String(data: line, encoding: .utf8) != nil { return false }
         let bytes = [UInt8](line)
@@ -259,17 +262,19 @@ public enum TextDecoding {
             let b = bytes[i] | 0x20
             return b >= 0x61 && b <= 0x7A
         }
-        var dos = 0, latin = 0
+        var dos = 0, sharpS = 0, latin = 0
         for (i, b) in bytes.enumerated() where b >= 0x80 {
             let before = letter(i - 1), after = letter(i + 1)
             switch b {
             case 0x84, 0x94: if before && after { dos += 1 }
-            case 0x81, 0x8E, 0x99, 0x9A, 0xE1: if before || after { dos += 1 }
-            case 0xE4, 0xF6, 0xFC, 0xC4, 0xD6, 0xDC, 0xDF: if before || after { latin += 1 }
+            case 0x81, 0x8E, 0x99, 0x9A: if before || after { dos += 1 }
+            case 0xE1: if before || after { sharpS += 1 }
+            case 0xC0...0xFF: if before || after { latin += 1 }
             default: break
             }
         }
-        return dos > latin
+        guard dos > 0 else { return false }
+        return dos + sharpS > latin
     }
 
     static func decodeCP437(_ data: Data) -> String {

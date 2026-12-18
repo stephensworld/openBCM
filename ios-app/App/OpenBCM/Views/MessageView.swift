@@ -106,6 +106,13 @@ struct MessageView: View {
     private func load(force: Bool) async {
         if !force, let cached = model.cachedMessage(ref) {
             message = cached
+            // Stored by offline sync: it is read now. Messages stored
+            // without attachment information are looked at again.
+            if cached.attachments == nil, model.isOnline {
+                if let fresh = try? await model.message(ref) { message = fresh }
+            } else {
+                model.opened(ref)
+            }
             return
         }
         loading = true

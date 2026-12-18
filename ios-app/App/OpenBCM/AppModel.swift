@@ -238,6 +238,10 @@ final class AppModel {
     /// All drafts and outbox messages of all mailboxes.
     private(set) var drafts: [Draft] = []
     private var isSendingQueue = false
+    /// Set when a message is queued during a running pass of the outbox.
+    private var sendAgain = false
+    /// Drafts open in the editor: the outbox leaves them alone.
+    private(set) var editingDrafts: Set<UUID> = []
     /// Open terminal links (AXUDP), one per mailbox, with what they were made from.
     @ObservationIgnored private var terminals: [UUID: (key: TerminalKey, client: TerminalClient)] = [:]
     /// Profiles whose sysop password the mailbox took in this app run.
@@ -261,6 +265,7 @@ final class AppModel {
     private(set) var syncProgress: Double?
     private(set) var syncStatus: String?
     private var syncTask: Task<Void, Never>?
+    private var syncToken: UUID?
 
     private(set) var isOnline = true
     private let pathMonitor = NWPathMonitor()
@@ -293,6 +298,7 @@ final class AppModel {
     private func switchContent() {
         syncTask?.cancel()
         syncTask = nil
+        syncToken = nil
         syncProgress = nil
         syncStatus = nil
         content = currentID.map(loadContent) ?? BoxContent()
@@ -714,7 +720,7 @@ final class AppModel {
     }
 
     /// The user opened a message: it is read now.
-    private func opened(_ ref: MessageRef) {
+    func opened(_ ref: MessageRef) {
         let key = Self.key(ref)
         var changed = content.unopened.remove(key) != nil
         let listKey = ListKind.mailbox.cacheKey
@@ -776,15 +782,16 @@ final class AppModel {
             throw BoxError.unexpected(text.isEmpty ? "Die Mailbox hat das Löschen nicht bestätigt." : text)
         }
         let key = Self.key(ref)
-        if let message = content.messages[key] {
-            try? FileManager.default.removeItem(at: filesFolder(of: message, profile: profile.id))
+        var folder: URL?
+        updateContent(of: profile.id) { content in
+            if let message = content.messages[key] { folder = filesFolder(of: message, profile: profile.id) }
+            content.messages[key] = nil
+            content.unopened.remove(key)
+            for (listKey, items) in content.lists {
+                content.lists[listKey] = items.filter { $0.ref != ref }
+            }
         }
-        content.messages[key] = nil
-        content.unopened.remove(key)
-        for (listKey, items) in content.lists {
-            content.lists[listKey] = items.filter { $0.ref != ref }
-        }
-        persist()
+        if let folder { try? FileManager.default.removeItem(at: folder) }
         return text
     }
 
@@ -838,10 +845,14 @@ final class AppModel {
     /// all messages not stored yet.
     func startSync() {
         guard syncTask == nil, let profile = current else { return }
+        let token = UUID()
+        syncToken = token
         syncTask = Task { [weak self] in
             await self?.sync(profile)
-            self?.syncTask = nil
-            self?.syncProgress = nil
+            // Only if no other sync started meanwhile (after a switch).
+            guard let self, self.syncToken == token else { return }
+            self.syncTask = nil
+            self.syncProgress = nil
         }
     }
 
@@ -867,6 +878,8 @@ final class AppModel {
             syncStatus = "Nachricht \(done + 1) von \(wanted.count)"
             do {
                 let message = try await box.read(item.ref)
+                // The user may have switched mailboxes meanwhile.
+                guard currentID == profile.id, !Task.isCancelled else { break }
                 let key = Self.key(item.ref)
                 content.messages[key] = message
                 // Over a radio link only small pictures come along.
@@ -874,11 +887,13 @@ final class AppModel {
                 for file in message.files where file.isImage && (file.sizeKB ?? 0) <= limit {
                     _ = try? await attachment(file, of: message, profile: profile, client: box)
                 }
+                guard currentID == profile.id else { break }
                 if item.ref.board == profile.callsign, item.isRead == false {
                     content.unopened.insert(key)
                 }
                 if done % 10 == 9 { persist() }
             } catch let error as BoxError where error.networkCode != nil {
+                guard currentID == profile.id else { return }
                 syncStatus = Self.describe(error)
                 persist()
                 return
@@ -1013,7 +1028,28 @@ final class AppModel {
         return Draft(profileID: id, message: message)
     }
 
-    func saveDraft(_ draft: Draft) {
+    /// The outbox leaves a draft alone while it is open in the editor.
+    func beginEditing(_ id: UUID) { editingDrafts.insert(id) }
+
+    func endEditing(_ id: UUID) {
+        editingDrafts.remove(id)
+        if drafts.contains(where: { $0.id == id && $0.state == .queued }) {
+            Task { await sendQueued() }
+        }
+    }
+
+    /// Whether a stored draft is out of the user's hands: being sent or sent.
+    private func isGone(_ id: UUID) -> Bool {
+        guard let stored = drafts.first(where: { $0.id == id }) else { return false }
+        if stored.isSent || stored.state == .sending { return true }
+        return false
+    }
+
+    /// Saves a draft. Refused (false) once it is being sent or was sent, so
+    /// an editor left open cannot put it back into the outbox.
+    @discardableResult
+    func saveDraft(_ draft: Draft) -> Bool {
+        guard !isGone(draft.id) else { return false }
         var draft = draft
         draft.updated = Date()
         if let i = drafts.firstIndex(where: { $0.id == draft.id }) {
@@ -1022,6 +1058,7 @@ final class AppModel {
             drafts.append(draft)
         }
         storeDrafts()
+        return true
     }
 
     func deleteDraft(_ draft: Draft) {
@@ -1030,11 +1067,13 @@ final class AppModel {
     }
 
     /// Puts a message into the outbox and tries to send it right away.
-    func queue(_ draft: Draft) {
+    @discardableResult
+    func queue(_ draft: Draft) -> Bool {
         var draft = draft
         draft.state = .queued
-        saveDraft(draft)
+        guard saveDraft(draft) else { return false }
         Task { await sendQueued() }
+        return true
     }
 
     /// Marks a message whose fate was unclear as sent, after the user
@@ -1048,11 +1087,18 @@ final class AppModel {
     /// refused is marked failed, and one that may have arrived is marked
     /// unclear. Neither is sent again by itself, so nothing goes out twice.
     func sendQueued() async {
-        guard !isSendingQueue else { return }
+        guard !isSendingQueue else {
+            sendAgain = true
+            return
+        }
         isSendingQueue = true
         defer { isSendingQueue = false }
         var unreachable: Set<UUID> = []
-        for draft in drafts where draft.state == .queued {
+        repeat {
+        sendAgain = false
+        for draft in drafts where draft.state == .queued && !editingDrafts.contains(draft.id) {
+            // The list was copied when the loop began: look again.
+            guard drafts.contains(where: { $0.id == draft.id && $0.state == .queued }) else { continue }
             guard !unreachable.contains(draft.profileID),
                   let profile = profiles.first(where: { $0.id == draft.profileID }), !profile.isGuest
             else { continue }
@@ -1085,6 +1131,7 @@ final class AppModel {
                 setState(draft.id, .failed(Self.describe(error)))
             }
         }
+        } while sendAgain
         // Sent messages stay visible for a week.
         let weekAgo = Date().addingTimeInterval(-7 * 86_400)
         let before = drafts.count
@@ -1220,6 +1267,21 @@ final class AppModel {
     private func persist() {
         guard let id = currentID, let data = try? JSONEncoder().encode(content) else { return }
         try? data.write(to: contentURL(id), options: .atomic)
+    }
+
+    /// Changes the stored content of a mailbox, whether or not it is still
+    /// the one shown: after an await the user may have switched.
+    private func updateContent(of id: UUID, _ change: (inout BoxContent) -> Void) {
+        if id == currentID {
+            change(&content)
+            persist()
+            return
+        }
+        var other = loadContent(id)
+        change(&other)
+        if let data = try? JSONEncoder().encode(other) {
+            try? data.write(to: contentURL(id), options: .atomic)
+        }
     }
 
     enum Keys {

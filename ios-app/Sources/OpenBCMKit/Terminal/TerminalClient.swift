@@ -137,21 +137,28 @@ public final class TerminalClient: MailboxService {
     /// Asks for sysop rights and checks that the mailbox gave them: in the
     /// process list (`PS`) a sysop's own task is marked with `s`. Throws if
     /// the password was not taken. The rights last as long as the link.
-    public func becomeSysop(method: SysopMethod, password: String) async throws {
+    /// Returns the link the rights belong to.
+    @discardableResult
+    public func becomeSysop(method: SysopMethod, password: String) async throws -> Int {
         guard !password.isEmpty else { throw BoxError.unexpected("Kein Sysop-Passwort hinterlegt.") }
         _ = try await session.perform(.sysop(method, password: password))
-        let ps = try await run("PS")
-        guard Self.isSysop(in: ps.text, callsign: callsign) else {
+        // PS on the same link: a new one would have no sysop rights, and a
+        // right password would look wrong.
+        let link = await session.linkNumber
+        let ps = try await session.perform(.command("PS", binary: false), onLink: link)
+        guard Self.isSysop(in: PageText(terminal: ps.text).text, callsign: callsign) else {
             throw BoxError.unexpected("Die Mailbox hat das Sysop-Passwort nicht angenommen.")
         }
+        return link
     }
 
     /// Sysop rights, then a command; returns the mailbox's text.
     public func sysopCommand(_ command: String, method: SysopMethod, password: String) async throws -> String {
         guard !command.contains("\r"), !command.contains("\n") else { throw BoxError.invalidName(command) }
-        try await becomeSysop(method: method, password: password)
-        // Not repeated after a link loss: it may change something.
-        let reply = try await session.perform(.command(command, binary: false))
+        let link = try await becomeSysop(method: method, password: password)
+        // On the same link, and not repeated after a link loss: without
+        // sysop rights it would fail, and it may change something.
+        let reply = try await session.perform(.command(command, binary: false), onLink: link)
         return PageText(terminal: reply.text).text
     }
 

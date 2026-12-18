@@ -259,4 +259,27 @@ final class ClientTests: XCTestCase {
             + Array("Grüße".utf8))
         XCTAssertEqual(TextDecoding.decodeLines(data), "Grüße über\r\nGrüße\r\n„gut” – ja\r\nGrüße")
     }
+
+    func testForeignLatin1NotTakenForDOS() {
+        // Spanish "más información" in ISO 8859-1.
+        let spanish = Data("Hola, m".utf8) + Data([0xE1]) + Data("s informaci".utf8) + Data([0xF3]) + Data("n".utf8)
+        XCTAssertEqual(TextDecoding.decodeLines(spanish), "Hola, más información")
+        let short = Data("m".utf8) + Data([0xE1]) + Data("s".utf8)
+        XCTAssertEqual(TextDecoding.decodeLines(short), "más")
+        // German CP437 with ß still CP437.
+        XCTAssertEqual(TextDecoding.decodeLines(Data([0x47, 0x72, 0x81, 0xE1, 0x65])), "Grüße")
+    }
+
+    func testDecomposedUmlautsSentAsLatin1() {
+        XCTAssertEqual(TextDecoding.latin1("Gru\u{0308}ße"), [0x47, 0x72, 0xFC, 0xDF, 0x65])
+    }
+
+    func testPersonalOrBulletin() {
+        for call in ["DL4STE", "dl1xyz @ db0abc", "2E0ABC", "9A1AA", "G4ABC", "DHH841", "OE5HPM-1"] {
+            XCTAssertTrue(OutgoingMessage(to: call, subject: "", text: "").isPersonal, call)
+        }
+        for board in ["70CM @ DL", "23CM", "13CM", "10GHZ", "AX25", "AMSAT @ DL", "DX", "WX"] {
+            XCTAssertFalse(OutgoingMessage(to: board, subject: "", text: "").isPersonal, board)
+        }
+    }
 }

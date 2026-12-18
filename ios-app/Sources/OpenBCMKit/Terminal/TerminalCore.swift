@@ -205,6 +205,9 @@ public struct TerminalCore: Sendable {
     /// other lines ending with `>` are then never taken for the prompt (a
     /// list line split after its `>`, with a pause on a slow path).
     public private(set) var hasStandardPrompt = false
+    /// The mailbox prompt as seen after login, digits left out (a prompt
+    /// may show the time).
+    private var loginPrompt: String?
 
     public init(configuration: TerminalConfiguration = TerminalConfiguration()) {
         self.configuration = configuration
@@ -542,13 +545,17 @@ public struct TerminalCore: Sendable {
         case .login:
             menuLine = Self.lastLine(of: lines).flatMap { Self.looksLikeMenu($0) ? $0 : nil }
             hasStandardPrompt = candidate == .prompt
+            loginPrompt = Self.promptShape(trailing.text)
             phase = .idle
             text = []
             out.append(.ready(greeting: Data(lines)))
         case var .job(job):
             switch job.step {
             case .subject:
-                if candidate == .prompt {
+                // The mailbox's own prompt (one not ending in the configured
+                // suffix) means SEND was refused: the text must not go to
+                // the prompt, where it would run as commands.
+                if candidate == .prompt || Self.promptShape(trailing.text) == loginPrompt {
                     phase = .idle
                     text = []
                     out.append(.finished(TerminalReply(text: Data(stripMenu(lines)), sendRefused: true)))
@@ -602,6 +609,12 @@ public struct TerminalCore: Sendable {
         while let last = line.last, last == " " || last == "\u{0}" { line.removeLast() }
         guard !line.isEmpty else { return nil }
         return (start, line)
+    }
+
+    /// A prompt without digits and blanks, to compare prompts that show
+    /// the time or a message count.
+    static func promptShape(_ line: String) -> String {
+        String(line.filter { !$0.isNumber && !$0.isWhitespace && $0 != ":" })
     }
 
     static func lastLine(of bytes: [UInt8]) -> String? {

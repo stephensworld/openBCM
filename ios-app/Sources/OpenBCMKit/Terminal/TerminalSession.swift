@@ -43,10 +43,18 @@ public actor TerminalSession {
     /// Whether the link is open.
     public var isConnected: Bool { stream != nil }
 
+    /// Number of the current link; changes with every new connection.
+    public var linkNumber: Int { generation }
+
     /// Runs a request at the mailbox's prompt, connecting first if needed.
-    public func perform(_ request: TerminalRequest) async throws -> TerminalReply {
+    /// With `link`, only on that very link (sysop rights belong to it): if
+    /// it was lost meanwhile, throws instead of connecting again.
+    public func perform(_ request: TerminalRequest, onLink link: Int? = nil) async throws -> TerminalReply {
         await acquire()
         defer { release() }
+        if let link, stream == nil || !core.isReady || generation != link {
+            throw BoxError.cannotConnect("Verbindung während der Sysop-Arbeit abgebrochen. Bitte noch einmal versuchen.")
+        }
         if stream == nil || !core.isReady {
             await closeStream()
             try await connect()
@@ -80,6 +88,13 @@ public actor TerminalSession {
             throw error
         } catch {
             throw BoxError.cannotConnect(error.localizedDescription)
+        }
+        // Closed while the link came up (app went to the background):
+        // this stream belongs to nobody, its events would be dropped and
+        // the request would wait for ever.
+        guard current == generation else {
+            await stream.close()
+            throw BoxError.cannotConnect("Verbindung wurde beim Aufbau geschlossen.")
         }
         self.stream = stream
         core = TerminalCore(configuration: configuration)

@@ -13,6 +13,7 @@ struct ComposeView: View {
     @State private var draft: Draft
     @State private var lifetime: String
     @State private var confirmClose = false
+    @State private var alreadySent = false
     private let original: Draft
 
     @FocusState private var focus: Field?
@@ -86,16 +87,25 @@ struct ComposeView: View {
             }
             .confirmationDialog("Nachricht nicht senden?", isPresented: $confirmClose) {
                 Button("Als Entwurf sichern") {
-                    model.saveDraft(prepared(state: .draft))
+                    if !model.saveDraft(prepared(state: .draft)) { alreadySent = true; return }
                     dismiss()
                 }
                 Button("Verwerfen", role: .destructive) {
-                    if model.drafts.contains(where: { $0.id == draft.id }) { model.deleteDraft(draft) }
+                    if model.drafts.contains(where: { $0.id == draft.id && $0.state != .sending && !$0.isSent }) {
+                        model.deleteDraft(draft)
+                    }
                     dismiss()
                 }
             }
             .interactiveDismissDisabled(hasChanges)
+            .alert("Schon gesendet", isPresented: $alreadySent) {
+                Button("OK") { dismiss() }
+            } message: {
+                Text("Diese Nachricht wurde inzwischen aus dem Postausgang gesendet. Die Änderungen wurden nicht gesendet.")
+            }
+            .onDisappear { model.endEditing(draft.id) }
             .onAppear {
+                model.beginEditing(draft.id)
                 if draft.message.to.isEmpty { focus = .to } else if draft.message.subject.isEmpty { focus = .subject } else { focus = .text }
             }
         }
@@ -129,7 +139,10 @@ struct ComposeView: View {
     }
 
     private func send() {
-        model.queue(prepared(state: .queued))
+        guard model.queue(prepared(state: .queued)) else {
+            alreadySent = true
+            return
+        }
         dismiss()
     }
 }
