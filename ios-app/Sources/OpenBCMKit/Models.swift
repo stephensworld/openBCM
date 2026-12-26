@@ -114,13 +114,45 @@ public struct Message: Hashable, Codable, Sendable {
     public var body: String
     /// Binary part (`/bread/` link); `nil` in messages cached by older versions.
     public var attachments: [Attachment]?
+    /// The first line as the mailbox shows it
+    /// (`DB0TST > WXCAM    26.12.26 14:00l 3 Lines ...`); `nil` in messages
+    /// cached by older versions.
+    public var boxLine: String?
+
+    /// ``boxLine``, put together from the single fields where it is missing.
+    public var titleLine: String {
+        if let boxLine { return boxLine }
+        var parts = ["\(from) > \(to)"]
+        if let date {
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(identifier: "UTC")!
+            let c = utc.dateComponents([.year, .month, .day], from: date)
+            parts.append(String(format: "%02d.%02d.%02d", c.day ?? 0, c.month ?? 0, (c.year ?? 0) % 100))
+        }
+        if let time { parts.append(time) }
+        if let lines { parts.append("\(lines) Lines") }
+        if let bytes { parts.append("\(bytes) Bytes") }
+        if let lifetime { parts.append("#\(lifetime)") }
+        if !at.isEmpty { parts.append("@ \(at)") }
+        return parts.joined(separator: " ")
+    }
+
+    /// The moment the message was stored, where the mailbox shows it in UTC
+    /// (`21:18z`). Its local time (`14:00l`) names no time zone: nil.
+    public var storedAt: Date? {
+        guard let date, let time, time.lowercased().hasSuffix("z") else { return nil }
+        let parts = time.dropLast().split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return date.addingTimeInterval(TimeInterval(parts[0] * 3600 + parts[1] * 60))
+    }
 
     public var files: [Attachment] { attachments ?? [] }
 
     public init(ref: MessageRef, from: String, to: String, at: String, date: Date?,
                 time: String?, subject: String, bid: String?, senderName: String?,
                 lines: Int?, bytes: Int?, lifetime: Int?, headers: [HeaderField],
-                routing: [String], body: String, attachments: [Attachment] = []) {
+                routing: [String], body: String, attachments: [Attachment] = [],
+                boxLine: String? = nil) {
         self.ref = ref
         self.from = from
         self.to = to
@@ -137,6 +169,7 @@ public struct Message: Hashable, Codable, Sendable {
         self.routing = routing
         self.body = body
         self.attachments = attachments
+        self.boxLine = boxLine
     }
 
     /// True if the text looks like a table or drawing that needs a fixed-width font.

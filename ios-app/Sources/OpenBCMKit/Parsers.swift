@@ -251,7 +251,8 @@ public enum Parsers {
             lines: counts.flatMap { Int($0[1]) }, bytes: counts.flatMap { Int($0[2]) },
             lifetime: lifetimeTag.match(rest).flatMap { Int($0[1]) },
             headers: headers, routing: routing,
-            body: bodyLines.joined(separator: "\n"), attachments: attachments)
+            body: bodyLines.joined(separator: "\n"), attachments: attachments,
+            boxLine: lines[startIndex].text.trimmingCharacters(in: .whitespaces))
     }
 
     // `<IMG SRC="/bread/x.jpg?read=WXCAM+1" ALT="x.jpg (112 kBytes)">`,

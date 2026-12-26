@@ -173,6 +173,24 @@ final class ParserTests: XCTestCase {
         XCTAssertTrue(m.prefersMonospace)
     }
 
+    /// The time the mailbox stored the message, from its first line.
+    func testStoredTime() throws {
+        let page = PageText(terminal: Data("""
+            DB0FFL > WXCAM    26.12.26 14:00l 3 Lines 212333 Bytes #1 (1) @ FFL\r\
+            BID : QS0DB0FFL014\rSubj: WEBCAM\rSent: 261226/1300z @:DB0FFL.#BAY.DEU.EU\r\rText\r
+            """.utf8))
+        var m = try XCTUnwrap(Parsers.message(page, ref: MessageRef(board: "WXCAM", number: 1)))
+        XCTAssertEqual(m.time, "14:00l")
+        XCTAssertNil(m.storedAt, "local time without a zone")
+        XCTAssertEqual(m.titleLine, "DB0FFL > WXCAM    26.12.26 14:00l 3 Lines 212333 Bytes #1 (1) @ FFL")
+        // Cached by an older version, without the line itself.
+        m.boxLine = nil
+        XCTAssertEqual(m.titleLine, "DB0FFL > WXCAM 26.12.26 14:00l 3 Lines 212333 Bytes #1 @ FFL")
+
+        let utc = try XCTUnwrap(Parsers.message(try fixture("en-read-dxnews"), ref: MessageRef(board: "DXNEWS", number: 1)))
+        XCTAssertEqual(utc.storedAt, Parsers.date("05.12.26")?.addingTimeInterval(21 * 3600 + 28 * 60))
+    }
+
     func testSendResult() throws {
         let r = Parsers.sendResult(try fixture("en-sendok"))
         XCTAssertTrue(r.stored)

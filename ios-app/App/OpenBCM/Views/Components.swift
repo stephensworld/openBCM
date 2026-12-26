@@ -1,6 +1,7 @@
 // Copyright 2026 Stephan Eichmeier (DL4STE)
 // SPDX-License-Identifier: Apache-2.0
 
+import OpenBCMKit
 import SwiftUI
 
 /// Round badge with the letters of a callsign's suffix (`DL1XYZ` → `XY`),
@@ -70,19 +71,21 @@ enum ShortDate {
         return date.formatted(day.year == today.year ? style : style.year(.twoDigits))
     }
 
-    static func long(_ date: Date?, time: String?) -> String {
-        guard let date else { return time ?? "" }
-        let style = Date.FormatStyle(date: .long, time: .omitted, timeZone: TimeZone(identifier: "UTC")!)
-        let day = date.formatted(style)
-        guard let time else { return day }
-        let zone: String
-        switch time.last {
-        case "z", "Z": zone = " UTC"
-        case "l", "L": zone = " Ortszeit"
-        default: zone = ""
+    /// When the mailbox stored the message, in local time:
+    /// "26. Dezember 2026, 14:00 Uhr".
+    static func stored(_ message: Message) -> String {
+        let utc = TimeZone(identifier: "UTC")!
+        if let moment = message.storedAt {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            let c = calendar.dateComponents([.hour, .minute], from: moment)
+            let day = moment.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: .current))
+            return day + String(format: ", %02d:%02d Uhr", c.hour ?? 0, c.minute ?? 0)
         }
-        let clock = time.filter { $0.isNumber || $0 == ":" }
-        return "\(day), \(clock)\(zone)"
+        guard let date = message.date else { return message.time ?? "" }
+        let day = date.formatted(Date.FormatStyle(date: .long, time: .omitted, timeZone: utc))
+        guard let time = message.time else { return day }
+        return "\(day), \(time.filter { $0.isNumber || $0 == ":" }) Uhr"
     }
 }
 

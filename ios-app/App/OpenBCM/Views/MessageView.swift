@@ -197,7 +197,7 @@ struct MessageView: View {
                     }
                 }
                 .font(.subheadline)
-                Text(ShortDate.long(m.date, time: m.time))
+                Text("Eingespielt: \(ShortDate.stored(m))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -225,6 +225,7 @@ struct MessageView: View {
         DisclosureGroup(isExpanded: $detailsOpen) {
             VStack(alignment: .leading, spacing: 8) {
                 detailRow("Nummer", "\(m.ref.board) \(m.ref.number)")
+                detailRow("Eingespielt (Ortszeit)", ShortDate.stored(m))
                 if let lines = m.lines, let bytes = m.bytes {
                     detailRow("Umfang", "\(lines) Zeilen, \(bytes) Bytes")
                 }
@@ -337,12 +338,18 @@ struct MessageView: View {
         }
     }
 
-    /// The header as the terminal shows it: every field the mailbox sent,
-    /// with the forwarding lines, in a fixed-width font.
+    /// The header as the terminal shows it: the mailbox's first line with the
+    /// time it stored the message, every field it sent and the forwarding
+    /// lines, in a fixed-width font.
     private func classicHeader(_ m: Message) -> some View {
         var lines = m.headers.map { "\($0.name): \($0.value)" }
         if lines.isEmpty {
             lines = ["From: \(m.from)", "To  : \(m.to) @ \(m.at)", "Title: \(m.subject)"]
+        }
+        lines.insert(m.titleLine, at: 0)
+        // The first line is in UTC there: add the local time.
+        if m.storedAt != nil {
+            lines.insert("Eingespielt: \(ShortDate.stored(m)) (Ortszeit)", at: 1)
         }
         lines += m.routing
         return VStack(alignment: .leading, spacing: 6) {
@@ -395,6 +402,6 @@ struct MessageView: View {
     }
 
     private func shareText(_ m: Message) -> String {
-        "\(m.from) > \(m.to) @ \(m.at)\n\(ShortDate.long(m.date, time: m.time))\n\(m.subject)\n\n\(m.body)"
+        "\(m.from) > \(m.to) @ \(m.at)\n\(ShortDate.stored(m))\n\(m.subject)\n\n\(m.body)"
     }
 }
